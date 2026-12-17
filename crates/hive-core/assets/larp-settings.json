@@ -1,0 +1,2897 @@
+[
+  {
+    "key": "resolution",
+    "label": "Resolution",
+    "section": "picture",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "3840x2160",
+        "label": "3840x2160"
+      },
+      {
+        "value": "2560x1440",
+        "label": "2560x1440"
+      },
+      {
+        "value": "1920x1080",
+        "label": "1920x1080"
+      },
+      {
+        "value": "1664x936",
+        "label": "1664x936"
+      },
+      {
+        "value": "1280x720",
+        "label": "1280x720"
+      }
+    ]
+  },
+  {
+    "key": "frame_rate",
+    "label": "Frame-rate cap",
+    "section": "picture",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "30",
+        "label": "30"
+      },
+      {
+        "value": "40",
+        "label": "40"
+      },
+      {
+        "value": "60",
+        "label": "60"
+      }
+    ]
+  },
+  {
+    "key": "upscaler",
+    "label": "Upscaler",
+    "section": "picture",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "off",
+        "label": "off"
+      },
+      {
+        "value": "dlss",
+        "label": "dlss"
+      },
+      {
+        "value": "fsr",
+        "label": "fsr"
+      }
+    ]
+  },
+  {
+    "key": "upscaler_mode",
+    "label": "Upscaler mode",
+    "section": "picture",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "quality",
+        "label": "quality"
+      },
+      {
+        "value": "balanced",
+        "label": "balanced"
+      },
+      {
+        "value": "performance",
+        "label": "performance"
+      },
+      {
+        "value": "ultra performance",
+        "label": "ultra performance"
+      }
+    ]
+  },
+  {
+    "key": "upscaler_sharpening",
+    "label": "Upscaler sharpening",
+    "section": "picture",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "off",
+        "label": "off"
+      },
+      {
+        "value": "0.1",
+        "label": "0.1"
+      },
+      {
+        "value": "0.2",
+        "label": "0.2"
+      },
+      {
+        "value": "0.3",
+        "label": "0.3"
+      },
+      {
+        "value": "0.4",
+        "label": "0.4"
+      },
+      {
+        "value": "0.5",
+        "label": "0.5"
+      },
+      {
+        "value": "0.6",
+        "label": "0.6"
+      },
+      {
+        "value": "0.7",
+        "label": "0.7"
+      },
+      {
+        "value": "0.8",
+        "label": "0.8"
+      },
+      {
+        "value": "0.9",
+        "label": "0.9"
+      },
+      {
+        "value": "1",
+        "label": "1"
+      }
+    ]
+  },
+  {
+    "key": "frame_generation",
+    "label": "Frame generation",
+    "section": "picture",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "off",
+        "label": "off"
+      },
+      {
+        "value": "2x",
+        "label": "2x"
+      },
+      {
+        "value": "3x",
+        "label": "3x"
+      },
+      {
+        "value": "4x",
+        "label": "4x"
+      }
+    ]
+  },
+  {
+    "key": "frame_generator",
+    "label": "Frame generator",
+    "section": "picture",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "dlss",
+        "label": "dlss"
+      },
+      {
+        "value": "fsr",
+        "label": "fsr"
+      }
+    ]
+  },
+  {
+    "key": "reflex",
+    "label": "NVIDIA Reflex",
+    "section": "picture",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "off",
+        "label": "off"
+      },
+      {
+        "value": "on",
+        "label": "on"
+      },
+      {
+        "value": "boost",
+        "label": "boost"
+      }
+    ]
+  },
+  {
+    "key": "texture_detail",
+    "label": "Texture detail",
+    "section": "picture",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "full",
+        "label": "full"
+      },
+      {
+        "value": "1 level down",
+        "label": "1 level down"
+      },
+      {
+        "value": "2 levels down",
+        "label": "2 levels down"
+      }
+    ]
+  },
+  {
+    "key": "scaling_mode",
+    "label": "Render scale (title's)",
+    "section": "picture",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "1/1",
+        "label": "1/1"
+      },
+      {
+        "value": "1/2",
+        "label": "1/2"
+      },
+      {
+        "value": "2/3",
+        "label": "2/3"
+      },
+      {
+        "value": "3/4",
+        "label": "3/4"
+      },
+      {
+        "value": "4/5",
+        "label": "4/5"
+      },
+      {
+        "value": "5/6",
+        "label": "5/6"
+      },
+      {
+        "value": "7/8",
+        "label": "7/8"
+      },
+      {
+        "value": "9/10",
+        "label": "9/10"
+      },
+      {
+        "value": "11/12",
+        "label": "11/12"
+      },
+      {
+        "value": "14/15",
+        "label": "14/15"
+      },
+      {
+        "value": "29/30",
+        "label": "29/30"
+      }
+    ]
+  },
+  {
+    "key": "taa",
+    "label": "Temporal anti-aliasing",
+    "section": "picture",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "0",
+        "label": "0"
+      },
+      {
+        "value": "1",
+        "label": "1"
+      },
+      {
+        "value": "2",
+        "label": "2"
+      }
+    ]
+  },
+  {
+    "key": "motion_blur",
+    "label": "Motion blur",
+    "section": "picture",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "off",
+        "label": "off"
+      },
+      {
+        "value": "on",
+        "label": "on"
+      }
+    ]
+  },
+  {
+    "key": "motion_blur_limit",
+    "label": "Motion blur limit",
+    "section": "picture",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "4",
+        "label": "4"
+      },
+      {
+        "value": "8",
+        "label": "8"
+      },
+      {
+        "value": "12",
+        "label": "12"
+      },
+      {
+        "value": "16",
+        "label": "16"
+      },
+      {
+        "value": "24",
+        "label": "24"
+      },
+      {
+        "value": "32",
+        "label": "32"
+      }
+    ]
+  },
+  {
+    "key": "motion_blur_scale",
+    "label": "Motion blur scale",
+    "section": "picture",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "0.25",
+        "label": "0.25"
+      },
+      {
+        "value": "0.5",
+        "label": "0.5"
+      },
+      {
+        "value": "0.75",
+        "label": "0.75"
+      },
+      {
+        "value": "1",
+        "label": "1"
+      },
+      {
+        "value": "1.5",
+        "label": "1.5"
+      },
+      {
+        "value": "2",
+        "label": "2"
+      }
+    ]
+  },
+  {
+    "key": "gamma",
+    "label": "Gamma",
+    "section": "picture",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "0",
+        "label": "0"
+      },
+      {
+        "value": "1",
+        "label": "1"
+      },
+      {
+        "value": "2",
+        "label": "2"
+      },
+      {
+        "value": "3",
+        "label": "3"
+      },
+      {
+        "value": "4",
+        "label": "4"
+      },
+      {
+        "value": "5",
+        "label": "5"
+      },
+      {
+        "value": "6",
+        "label": "6"
+      },
+      {
+        "value": "7",
+        "label": "7"
+      },
+      {
+        "value": "8",
+        "label": "8"
+      },
+      {
+        "value": "9",
+        "label": "9"
+      },
+      {
+        "value": "10",
+        "label": "10"
+      },
+      {
+        "value": "11",
+        "label": "11"
+      },
+      {
+        "value": "12",
+        "label": "12"
+      },
+      {
+        "value": "13",
+        "label": "13"
+      },
+      {
+        "value": "14",
+        "label": "14"
+      },
+      {
+        "value": "15",
+        "label": "15"
+      },
+      {
+        "value": "16",
+        "label": "16"
+      },
+      {
+        "value": "17",
+        "label": "17"
+      },
+      {
+        "value": "18",
+        "label": "18"
+      },
+      {
+        "value": "19",
+        "label": "19"
+      },
+      {
+        "value": "20",
+        "label": "20"
+      },
+      {
+        "value": "21",
+        "label": "21"
+      },
+      {
+        "value": "22",
+        "label": "22"
+      },
+      {
+        "value": "23",
+        "label": "23"
+      },
+      {
+        "value": "24",
+        "label": "24"
+      },
+      {
+        "value": "25",
+        "label": "25"
+      },
+      {
+        "value": "26",
+        "label": "26"
+      },
+      {
+        "value": "27",
+        "label": "27"
+      },
+      {
+        "value": "28",
+        "label": "28"
+      },
+      {
+        "value": "29",
+        "label": "29"
+      },
+      {
+        "value": "30",
+        "label": "30"
+      }
+    ]
+  },
+  {
+    "key": "sync_interval",
+    "label": "Sync interval",
+    "section": "picture",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "1",
+        "label": "1"
+      },
+      {
+        "value": "2",
+        "label": "2"
+      },
+      {
+        "value": "3",
+        "label": "3"
+      },
+      {
+        "value": "4",
+        "label": "4"
+      }
+    ]
+  },
+  {
+    "key": "desired_fps",
+    "label": "Desired frame rate",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "30",
+        "label": "30"
+      },
+      {
+        "value": "40",
+        "label": "40"
+      },
+      {
+        "value": "60",
+        "label": "60"
+      }
+    ]
+  },
+  {
+    "key": "directional_shadow_quality",
+    "label": "Sun shadow quality",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "low",
+        "label": "low"
+      },
+      {
+        "value": "medium",
+        "label": "medium"
+      },
+      {
+        "value": "high",
+        "label": "high"
+      },
+      {
+        "value": "ultra",
+        "label": "ultra"
+      }
+    ]
+  },
+  {
+    "key": "global_illumination_quality",
+    "label": "Global illumination quality",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "low",
+        "label": "low"
+      },
+      {
+        "value": "medium",
+        "label": "medium"
+      },
+      {
+        "value": "high",
+        "label": "high"
+      },
+      {
+        "value": "ultra",
+        "label": "ultra"
+      }
+    ]
+  },
+  {
+    "key": "graphics_quality_preset",
+    "label": "Graphics quality preset",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "0",
+        "label": "0"
+      },
+      {
+        "value": "1",
+        "label": "1"
+      },
+      {
+        "value": "2",
+        "label": "2"
+      },
+      {
+        "value": "3",
+        "label": "3"
+      }
+    ]
+  },
+  {
+    "key": "lighting_quality",
+    "label": "Lighting quality",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "low",
+        "label": "low"
+      },
+      {
+        "value": "medium",
+        "label": "medium"
+      },
+      {
+        "value": "high",
+        "label": "high"
+      },
+      {
+        "value": "ultra",
+        "label": "ultra"
+      }
+    ]
+  },
+  {
+    "key": "local_shadow_quality",
+    "label": "Local shadow quality",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "low",
+        "label": "low"
+      },
+      {
+        "value": "medium",
+        "label": "medium"
+      },
+      {
+        "value": "high",
+        "label": "high"
+      },
+      {
+        "value": "ultra",
+        "label": "ultra"
+      }
+    ]
+  },
+  {
+    "key": "mirror_quality",
+    "label": "Mirror quality",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "low",
+        "label": "low"
+      },
+      {
+        "value": "medium",
+        "label": "medium"
+      },
+      {
+        "value": "high",
+        "label": "high"
+      },
+      {
+        "value": "ultra",
+        "label": "ultra"
+      }
+    ]
+  },
+  {
+    "key": "particle_quality",
+    "label": "Particle quality",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "low",
+        "label": "low"
+      },
+      {
+        "value": "medium",
+        "label": "medium"
+      },
+      {
+        "value": "high",
+        "label": "high"
+      },
+      {
+        "value": "ultra",
+        "label": "ultra"
+      }
+    ]
+  },
+  {
+    "key": "reflection_quality",
+    "label": "Reflection quality",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "low",
+        "label": "low"
+      },
+      {
+        "value": "medium",
+        "label": "medium"
+      },
+      {
+        "value": "high",
+        "label": "high"
+      },
+      {
+        "value": "ultra",
+        "label": "ultra"
+      }
+    ]
+  },
+  {
+    "key": "subsurface_scatter_quality",
+    "label": "Subsurface scattering",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "low",
+        "label": "low"
+      },
+      {
+        "value": "medium",
+        "label": "medium"
+      },
+      {
+        "value": "high",
+        "label": "high"
+      },
+      {
+        "value": "ultra",
+        "label": "ultra"
+      }
+    ]
+  },
+  {
+    "key": "tessellation",
+    "label": "Tessellation",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "low",
+        "label": "low"
+      },
+      {
+        "value": "medium",
+        "label": "medium"
+      },
+      {
+        "value": "high",
+        "label": "high"
+      },
+      {
+        "value": "ultra",
+        "label": "ultra"
+      }
+    ]
+  },
+  {
+    "key": "texture_quality",
+    "label": "Texture quality",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "low",
+        "label": "low"
+      },
+      {
+        "value": "medium",
+        "label": "medium"
+      },
+      {
+        "value": "high",
+        "label": "high"
+      },
+      {
+        "value": "ultra",
+        "label": "ultra"
+      }
+    ]
+  },
+  {
+    "key": "volumetrics_quality",
+    "label": "Volumetrics quality",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "low",
+        "label": "low"
+      },
+      {
+        "value": "medium",
+        "label": "medium"
+      },
+      {
+        "value": "high",
+        "label": "high"
+      },
+      {
+        "value": "ultra",
+        "label": "ultra"
+      }
+    ]
+  },
+  {
+    "key": "water_quality",
+    "label": "Water quality",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "low",
+        "label": "low"
+      },
+      {
+        "value": "medium",
+        "label": "medium"
+      },
+      {
+        "value": "high",
+        "label": "high"
+      },
+      {
+        "value": "ultra",
+        "label": "ultra"
+      }
+    ]
+  },
+  {
+    "key": "async_compute_enabled",
+    "label": "Asynchronous compute",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "off",
+        "label": "off"
+      },
+      {
+        "value": "on",
+        "label": "on"
+      }
+    ]
+  },
+  {
+    "key": "alpha_transmission",
+    "label": "Light through thin surfaces",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "low",
+        "label": "low"
+      },
+      {
+        "value": "medium",
+        "label": "medium"
+      },
+      {
+        "value": "high",
+        "label": "high"
+      },
+      {
+        "value": "ultra",
+        "label": "ultra"
+      }
+    ]
+  },
+  {
+    "key": "bvh_quality",
+    "label": "Ray-tracing structure quality",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "low",
+        "label": "low"
+      },
+      {
+        "value": "medium",
+        "label": "medium"
+      },
+      {
+        "value": "high",
+        "label": "high"
+      },
+      {
+        "value": "ultra",
+        "label": "ultra"
+      }
+    ]
+  },
+  {
+    "key": "damage_models_enabled",
+    "label": "Damage models",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "off",
+        "label": "off"
+      },
+      {
+        "value": "on",
+        "label": "on"
+      }
+    ]
+  },
+  {
+    "key": "decal_quality",
+    "label": "Decal quality",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "low",
+        "label": "low"
+      },
+      {
+        "value": "medium",
+        "label": "medium"
+      },
+      {
+        "value": "high",
+        "label": "high"
+      },
+      {
+        "value": "ultra",
+        "label": "ultra"
+      }
+    ]
+  },
+  {
+    "key": "decoration_resolution_shift",
+    "label": "Decoration texture shift",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "0",
+        "label": "0"
+      },
+      {
+        "value": "1",
+        "label": "1"
+      },
+      {
+        "value": "2",
+        "label": "2"
+      },
+      {
+        "value": "3",
+        "label": "3"
+      }
+    ]
+  },
+  {
+    "key": "deepsurface_quality",
+    "label": "Deep surface quality",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "low",
+        "label": "low"
+      },
+      {
+        "value": "medium",
+        "label": "medium"
+      },
+      {
+        "value": "high",
+        "label": "high"
+      },
+      {
+        "value": "ultra",
+        "label": "ultra"
+      }
+    ]
+  },
+  {
+    "key": "directional_screen_space_shadow_quality",
+    "label": "Sun screen-space shadows",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "0",
+        "label": "0"
+      },
+      {
+        "value": "1",
+        "label": "1"
+      },
+      {
+        "value": "2",
+        "label": "2"
+      },
+      {
+        "value": "3",
+        "label": "3"
+      }
+    ]
+  },
+  {
+    "key": "fur_display_quality",
+    "label": "Fur display quality",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "low",
+        "label": "low"
+      },
+      {
+        "value": "medium",
+        "label": "medium"
+      },
+      {
+        "value": "high",
+        "label": "high"
+      },
+      {
+        "value": "ultra",
+        "label": "ultra"
+      }
+    ]
+  },
+  {
+    "key": "grass_lod",
+    "label": "Grass detail distance",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "0.25",
+        "label": "0.25"
+      },
+      {
+        "value": "0.5",
+        "label": "0.5"
+      },
+      {
+        "value": "0.75",
+        "label": "0.75"
+      },
+      {
+        "value": "1",
+        "label": "1"
+      },
+      {
+        "value": "1.5",
+        "label": "1.5"
+      },
+      {
+        "value": "2",
+        "label": "2"
+      },
+      {
+        "value": "4",
+        "label": "4"
+      }
+    ]
+  },
+  {
+    "key": "hair_gpu_memory_budget",
+    "label": "Hair memory budget",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "low",
+        "label": "low"
+      },
+      {
+        "value": "medium",
+        "label": "medium"
+      },
+      {
+        "value": "high",
+        "label": "high"
+      },
+      {
+        "value": "ultra",
+        "label": "ultra"
+      }
+    ]
+  },
+  {
+    "key": "hair_simulation_quality",
+    "label": "Hair simulation quality",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "low",
+        "label": "low"
+      },
+      {
+        "value": "medium",
+        "label": "medium"
+      },
+      {
+        "value": "high",
+        "label": "high"
+      },
+      {
+        "value": "ultra",
+        "label": "ultra"
+      }
+    ]
+  },
+  {
+    "key": "lod_scale",
+    "label": "Object detail distance",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "0.25",
+        "label": "0.25"
+      },
+      {
+        "value": "0.5",
+        "label": "0.5"
+      },
+      {
+        "value": "0.75",
+        "label": "0.75"
+      },
+      {
+        "value": "1",
+        "label": "1"
+      },
+      {
+        "value": "1.5",
+        "label": "1.5"
+      },
+      {
+        "value": "2",
+        "label": "2"
+      },
+      {
+        "value": "4",
+        "label": "4"
+      }
+    ]
+  },
+  {
+    "key": "tex_lod_scale_global",
+    "label": "Texture distance, all",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "0.25",
+        "label": "0.25"
+      },
+      {
+        "value": "0.5",
+        "label": "0.5"
+      },
+      {
+        "value": "0.75",
+        "label": "0.75"
+      },
+      {
+        "value": "1",
+        "label": "1"
+      },
+      {
+        "value": "1.5",
+        "label": "1.5"
+      },
+      {
+        "value": "2",
+        "label": "2"
+      },
+      {
+        "value": "4",
+        "label": "4"
+      }
+    ]
+  },
+  {
+    "key": "tex_lod_scale_mat_high",
+    "label": "Texture distance, high mat",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "0.0625",
+        "label": "0.0625"
+      },
+      {
+        "value": "0.125",
+        "label": "0.125"
+      },
+      {
+        "value": "0.1875",
+        "label": "0.1875"
+      },
+      {
+        "value": "0.25",
+        "label": "0.25"
+      },
+      {
+        "value": "0.375",
+        "label": "0.375"
+      },
+      {
+        "value": "0.5",
+        "label": "0.5"
+      },
+      {
+        "value": "1",
+        "label": "1"
+      }
+    ]
+  },
+  {
+    "key": "tex_lod_scale_mat_med",
+    "label": "Texture distance, medium mat",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "0.125",
+        "label": "0.125"
+      },
+      {
+        "value": "0.25",
+        "label": "0.25"
+      },
+      {
+        "value": "0.375",
+        "label": "0.375"
+      },
+      {
+        "value": "0.5",
+        "label": "0.5"
+      },
+      {
+        "value": "0.75",
+        "label": "0.75"
+      },
+      {
+        "value": "1",
+        "label": "1"
+      },
+      {
+        "value": "2",
+        "label": "2"
+      }
+    ]
+  },
+  {
+    "key": "tex_lod_scale_mat_low",
+    "label": "Texture distance, low mat",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "0.25",
+        "label": "0.25"
+      },
+      {
+        "value": "0.5",
+        "label": "0.5"
+      },
+      {
+        "value": "0.75",
+        "label": "0.75"
+      },
+      {
+        "value": "1",
+        "label": "1"
+      },
+      {
+        "value": "1.5",
+        "label": "1.5"
+      },
+      {
+        "value": "2",
+        "label": "2"
+      },
+      {
+        "value": "4",
+        "label": "4"
+      }
+    ]
+  },
+  {
+    "key": "tex_lod_scale_buildings",
+    "label": "Texture distance, buildings",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "0.25",
+        "label": "0.25"
+      },
+      {
+        "value": "0.5",
+        "label": "0.5"
+      },
+      {
+        "value": "0.75",
+        "label": "0.75"
+      },
+      {
+        "value": "1",
+        "label": "1"
+      },
+      {
+        "value": "1.5",
+        "label": "1.5"
+      },
+      {
+        "value": "2",
+        "label": "2"
+      },
+      {
+        "value": "4",
+        "label": "4"
+      }
+    ]
+  },
+  {
+    "key": "tex_lod_scale_objects",
+    "label": "Texture distance, objects",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "0.25",
+        "label": "0.25"
+      },
+      {
+        "value": "0.5",
+        "label": "0.5"
+      },
+      {
+        "value": "0.75",
+        "label": "0.75"
+      },
+      {
+        "value": "1",
+        "label": "1"
+      },
+      {
+        "value": "1.5",
+        "label": "1.5"
+      },
+      {
+        "value": "2",
+        "label": "2"
+      },
+      {
+        "value": "4",
+        "label": "4"
+      }
+    ]
+  },
+  {
+    "key": "tex_lod_scale_hd",
+    "label": "Texture distance, HD models",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "0.25",
+        "label": "0.25"
+      },
+      {
+        "value": "0.5",
+        "label": "0.5"
+      },
+      {
+        "value": "0.75",
+        "label": "0.75"
+      },
+      {
+        "value": "1",
+        "label": "1"
+      },
+      {
+        "value": "1.5",
+        "label": "1.5"
+      },
+      {
+        "value": "2",
+        "label": "2"
+      },
+      {
+        "value": "4",
+        "label": "4"
+      }
+    ]
+  },
+  {
+    "key": "tex_lod_scale_orphan_hd",
+    "label": "Texture distance, lone HD",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "0.25",
+        "label": "0.25"
+      },
+      {
+        "value": "0.5",
+        "label": "0.5"
+      },
+      {
+        "value": "0.75",
+        "label": "0.75"
+      },
+      {
+        "value": "1",
+        "label": "1"
+      },
+      {
+        "value": "1.5",
+        "label": "1.5"
+      },
+      {
+        "value": "2",
+        "label": "2"
+      },
+      {
+        "value": "4",
+        "label": "4"
+      }
+    ]
+  },
+  {
+    "key": "tex_lod_scale_lod",
+    "label": "Texture distance, distant",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "0.5",
+        "label": "0.5"
+      },
+      {
+        "value": "1",
+        "label": "1"
+      },
+      {
+        "value": "1.5",
+        "label": "1.5"
+      },
+      {
+        "value": "2",
+        "label": "2"
+      },
+      {
+        "value": "3",
+        "label": "3"
+      },
+      {
+        "value": "4",
+        "label": "4"
+      },
+      {
+        "value": "8",
+        "label": "8"
+      }
+    ]
+  },
+  {
+    "key": "tex_lod_scale_slod1",
+    "label": "Texture distance, far 1",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "1",
+        "label": "1"
+      },
+      {
+        "value": "2",
+        "label": "2"
+      },
+      {
+        "value": "3",
+        "label": "3"
+      },
+      {
+        "value": "4",
+        "label": "4"
+      },
+      {
+        "value": "6",
+        "label": "6"
+      },
+      {
+        "value": "8",
+        "label": "8"
+      },
+      {
+        "value": "16",
+        "label": "16"
+      }
+    ]
+  },
+  {
+    "key": "tex_lod_scale_slod2",
+    "label": "Texture distance, far 2",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "2",
+        "label": "2"
+      },
+      {
+        "value": "4",
+        "label": "4"
+      },
+      {
+        "value": "6",
+        "label": "6"
+      },
+      {
+        "value": "8",
+        "label": "8"
+      },
+      {
+        "value": "12",
+        "label": "12"
+      },
+      {
+        "value": "16",
+        "label": "16"
+      },
+      {
+        "value": "32",
+        "label": "32"
+      }
+    ]
+  },
+  {
+    "key": "tex_lod_scale_slod3",
+    "label": "Texture distance, far 3",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "4",
+        "label": "4"
+      },
+      {
+        "value": "8",
+        "label": "8"
+      },
+      {
+        "value": "12",
+        "label": "12"
+      },
+      {
+        "value": "16",
+        "label": "16"
+      },
+      {
+        "value": "24",
+        "label": "24"
+      },
+      {
+        "value": "32",
+        "label": "32"
+      },
+      {
+        "value": "64",
+        "label": "64"
+      }
+    ]
+  },
+  {
+    "key": "tex_lod_scale_slod4",
+    "label": "Texture distance, far 4",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "8",
+        "label": "8"
+      },
+      {
+        "value": "16",
+        "label": "16"
+      },
+      {
+        "value": "24",
+        "label": "24"
+      },
+      {
+        "value": "32",
+        "label": "32"
+      },
+      {
+        "value": "48",
+        "label": "48"
+      },
+      {
+        "value": "64",
+        "label": "64"
+      },
+      {
+        "value": "128",
+        "label": "128"
+      }
+    ]
+  },
+  {
+    "key": "small_cull_threshold",
+    "label": "Small object cull size",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "0",
+        "label": "0"
+      },
+      {
+        "value": "0.5",
+        "label": "0.5"
+      },
+      {
+        "value": "1",
+        "label": "1"
+      },
+      {
+        "value": "2",
+        "label": "2"
+      },
+      {
+        "value": "4",
+        "label": "4"
+      }
+    ]
+  },
+  {
+    "key": "max_tex_upgrades_per_frame",
+    "label": "Texture upgrades a frame",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "1",
+        "label": "1"
+      },
+      {
+        "value": "2",
+        "label": "2"
+      },
+      {
+        "value": "5",
+        "label": "5"
+      },
+      {
+        "value": "10",
+        "label": "10"
+      },
+      {
+        "value": "20",
+        "label": "20"
+      },
+      {
+        "value": "40",
+        "label": "40"
+      }
+    ]
+  },
+  {
+    "key": "texture_streaming_quality",
+    "label": "Texture streaming quality",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "low",
+        "label": "low"
+      },
+      {
+        "value": "medium",
+        "label": "medium"
+      },
+      {
+        "value": "high",
+        "label": "high"
+      },
+      {
+        "value": "ultra",
+        "label": "ultra"
+      }
+    ]
+  },
+  {
+    "key": "lens_flares_screen_res_div_exponent",
+    "label": "Lens flare resolution shift",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "0",
+        "label": "0"
+      },
+      {
+        "value": "1",
+        "label": "1"
+      },
+      {
+        "value": "2",
+        "label": "2"
+      },
+      {
+        "value": "3",
+        "label": "3"
+      },
+      {
+        "value": "4",
+        "label": "4"
+      }
+    ]
+  },
+  {
+    "key": "ped_max_texture_quality",
+    "label": "People texture limit",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "low",
+        "label": "low"
+      },
+      {
+        "value": "medium",
+        "label": "medium"
+      },
+      {
+        "value": "high",
+        "label": "high"
+      },
+      {
+        "value": "ultra",
+        "label": "ultra"
+      }
+    ]
+  },
+  {
+    "key": "ped_prop_max_texture_quality",
+    "label": "People props texture limit",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "low",
+        "label": "low"
+      },
+      {
+        "value": "medium",
+        "label": "medium"
+      },
+      {
+        "value": "high",
+        "label": "high"
+      },
+      {
+        "value": "ultra",
+        "label": "ultra"
+      }
+    ]
+  },
+  {
+    "key": "pom_quality",
+    "label": "Parallax occlusion quality",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "low",
+        "label": "low"
+      },
+      {
+        "value": "medium",
+        "label": "medium"
+      },
+      {
+        "value": "high",
+        "label": "high"
+      },
+      {
+        "value": "ultra",
+        "label": "ultra"
+      }
+    ]
+  },
+  {
+    "key": "rt_directional_shadows",
+    "label": "Ray-traced sun shadows",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "low",
+        "label": "low"
+      },
+      {
+        "value": "medium",
+        "label": "medium"
+      },
+      {
+        "value": "high",
+        "label": "high"
+      },
+      {
+        "value": "ultra",
+        "label": "ultra"
+      }
+    ]
+  },
+  {
+    "key": "rt_local_shadows",
+    "label": "Ray-traced local shadows",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "low",
+        "label": "low"
+      },
+      {
+        "value": "medium",
+        "label": "medium"
+      },
+      {
+        "value": "high",
+        "label": "high"
+      },
+      {
+        "value": "ultra",
+        "label": "ultra"
+      }
+    ]
+  },
+  {
+    "key": "rt_lod_light_shadows",
+    "label": "Ray-traced distant lights",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "off",
+        "label": "off"
+      },
+      {
+        "value": "on",
+        "label": "on"
+      }
+    ]
+  },
+  {
+    "key": "rt_dynamic_shadows",
+    "label": "Ray-traced moving shadows",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "off",
+        "label": "off"
+      },
+      {
+        "value": "on",
+        "label": "on"
+      }
+    ]
+  },
+  {
+    "key": "shadow_alpha_shadow_quality",
+    "label": "See-through shadow quality",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "low",
+        "label": "low"
+      },
+      {
+        "value": "medium",
+        "label": "medium"
+      },
+      {
+        "value": "high",
+        "label": "high"
+      },
+      {
+        "value": "ultra",
+        "label": "ultra"
+      }
+    ]
+  },
+  {
+    "key": "shadow_alpha_tinted_shadows",
+    "label": "Tinted see-through shadows",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "off",
+        "label": "off"
+      },
+      {
+        "value": "on",
+        "label": "on"
+      }
+    ]
+  },
+  {
+    "key": "shadow_grass_shadows",
+    "label": "Grass shadows",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "low",
+        "label": "low"
+      },
+      {
+        "value": "medium",
+        "label": "medium"
+      },
+      {
+        "value": "high",
+        "label": "high"
+      },
+      {
+        "value": "ultra",
+        "label": "ultra"
+      }
+    ]
+  },
+  {
+    "key": "shadow_long_shadows",
+    "label": "Long shadows",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "off",
+        "label": "off"
+      },
+      {
+        "value": "on",
+        "label": "on"
+      }
+    ]
+  },
+  {
+    "key": "shadow_particle_shadows",
+    "label": "Particle shadows",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "off",
+        "label": "off"
+      },
+      {
+        "value": "on",
+        "label": "on"
+      }
+    ]
+  },
+  {
+    "key": "shadow_soft_shadows",
+    "label": "Soft shadows",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "low",
+        "label": "low"
+      },
+      {
+        "value": "medium",
+        "label": "medium"
+      },
+      {
+        "value": "high",
+        "label": "high"
+      },
+      {
+        "value": "ultra",
+        "label": "ultra"
+      }
+    ]
+  },
+  {
+    "key": "sharpen_intensity",
+    "label": "Sharpening strength (adv.)",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "0",
+        "label": "0"
+      },
+      {
+        "value": "0.25",
+        "label": "0.25"
+      },
+      {
+        "value": "0.5",
+        "label": "0.5"
+      },
+      {
+        "value": "0.75",
+        "label": "0.75"
+      },
+      {
+        "value": "1",
+        "label": "1"
+      },
+      {
+        "value": "1.25",
+        "label": "1.25"
+      },
+      {
+        "value": "1.5",
+        "label": "1.5"
+      },
+      {
+        "value": "2",
+        "label": "2"
+      }
+    ]
+  },
+  {
+    "key": "ssro_sample_count",
+    "label": "Screen-space samples",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "1",
+        "label": "1"
+      },
+      {
+        "value": "2",
+        "label": "2"
+      },
+      {
+        "value": "4",
+        "label": "4"
+      },
+      {
+        "value": "8",
+        "label": "8"
+      }
+    ]
+  },
+  {
+    "key": "transfer_queues_enabled",
+    "label": "Transfer queues",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "off",
+        "label": "off"
+      },
+      {
+        "value": "on",
+        "label": "on"
+      }
+    ]
+  },
+  {
+    "key": "tree_quality",
+    "label": "Tree quality",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "low",
+        "label": "low"
+      },
+      {
+        "value": "medium",
+        "label": "medium"
+      },
+      {
+        "value": "high",
+        "label": "high"
+      },
+      {
+        "value": "ultra",
+        "label": "ultra"
+      }
+    ]
+  },
+  {
+    "key": "tree_tessellation_enabled",
+    "label": "Tree tessellation",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "off",
+        "label": "off"
+      },
+      {
+        "value": "on",
+        "label": "on"
+      }
+    ]
+  },
+  {
+    "key": "imposter_quality",
+    "label": "Imposter quality",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "low",
+        "label": "low"
+      },
+      {
+        "value": "medium",
+        "label": "medium"
+      },
+      {
+        "value": "high",
+        "label": "high"
+      },
+      {
+        "value": "ultra",
+        "label": "ultra"
+      }
+    ]
+  },
+  {
+    "key": "vehicle_lod_bias",
+    "label": "Vehicle detail bias",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "-1",
+        "label": "-1"
+      },
+      {
+        "value": "-0.5",
+        "label": "-0.5"
+      },
+      {
+        "value": "0",
+        "label": "0"
+      },
+      {
+        "value": "0.5",
+        "label": "0.5"
+      },
+      {
+        "value": "1",
+        "label": "1"
+      }
+    ]
+  },
+  {
+    "key": "vehicle_max_texture_quality",
+    "label": "Vehicle texture limit",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "low",
+        "label": "low"
+      },
+      {
+        "value": "medium",
+        "label": "medium"
+      },
+      {
+        "value": "high",
+        "label": "high"
+      },
+      {
+        "value": "ultra",
+        "label": "ultra"
+      }
+    ]
+  },
+  {
+    "key": "vehicle_hd_count",
+    "label": "High-detail vehicles",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "0",
+        "label": "0"
+      },
+      {
+        "value": "1",
+        "label": "1"
+      },
+      {
+        "value": "2",
+        "label": "2"
+      },
+      {
+        "value": "3",
+        "label": "3"
+      },
+      {
+        "value": "4",
+        "label": "4"
+      },
+      {
+        "value": "6",
+        "label": "6"
+      },
+      {
+        "value": "8",
+        "label": "8"
+      }
+    ]
+  },
+  {
+    "key": "volumetrics_lighting_quality",
+    "label": "Volumetric lighting quality",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "low",
+        "label": "low"
+      },
+      {
+        "value": "medium",
+        "label": "medium"
+      },
+      {
+        "value": "high",
+        "label": "high"
+      },
+      {
+        "value": "ultra",
+        "label": "ultra"
+      }
+    ]
+  },
+  {
+    "key": "volumetrics_raymarch_resolution_unclamped",
+    "label": "Volumetric full resolution",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "off",
+        "label": "off"
+      },
+      {
+        "value": "on",
+        "label": "on"
+      }
+    ]
+  },
+  {
+    "key": "water_lighting_quality",
+    "label": "Water lighting quality",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "low",
+        "label": "low"
+      },
+      {
+        "value": "medium",
+        "label": "medium"
+      },
+      {
+        "value": "high",
+        "label": "high"
+      },
+      {
+        "value": "ultra",
+        "label": "ultra"
+      }
+    ]
+  },
+  {
+    "key": "water_reflection_res_x",
+    "label": "Water reflection width",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "256",
+        "label": "256"
+      },
+      {
+        "value": "512",
+        "label": "512"
+      },
+      {
+        "value": "1024",
+        "label": "1024"
+      },
+      {
+        "value": "2048",
+        "label": "2048"
+      }
+    ]
+  },
+  {
+    "key": "water_reflection_res_y",
+    "label": "Water reflection height",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "128",
+        "label": "128"
+      },
+      {
+        "value": "256",
+        "label": "256"
+      },
+      {
+        "value": "512",
+        "label": "512"
+      },
+      {
+        "value": "1024",
+        "label": "1024"
+      }
+    ]
+  },
+  {
+    "key": "water_reflection_ssr",
+    "label": "Water screen-space reflection",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "off",
+        "label": "off"
+      },
+      {
+        "value": "on",
+        "label": "on"
+      }
+    ]
+  },
+  {
+    "key": "water_simulation_quality",
+    "label": "Water simulation quality",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "low",
+        "label": "low"
+      },
+      {
+        "value": "medium",
+        "label": "medium"
+      },
+      {
+        "value": "high",
+        "label": "high"
+      },
+      {
+        "value": "ultra",
+        "label": "ultra"
+      }
+    ]
+  },
+  {
+    "key": "water_surface_wave_sim_quality",
+    "label": "Water wave simulation",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "low",
+        "label": "low"
+      },
+      {
+        "value": "medium",
+        "label": "medium"
+      },
+      {
+        "value": "high",
+        "label": "high"
+      },
+      {
+        "value": "ultra",
+        "label": "ultra"
+      }
+    ]
+  },
+  {
+    "key": "water_tessellation_quality",
+    "label": "Water tessellation",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "low",
+        "label": "low"
+      },
+      {
+        "value": "medium",
+        "label": "medium"
+      },
+      {
+        "value": "high",
+        "label": "high"
+      },
+      {
+        "value": "ultra",
+        "label": "ultra"
+      }
+    ]
+  },
+  {
+    "key": "weapon_max_texture_quality",
+    "label": "Weapon texture limit",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "low",
+        "label": "low"
+      },
+      {
+        "value": "medium",
+        "label": "medium"
+      },
+      {
+        "value": "high",
+        "label": "high"
+      },
+      {
+        "value": "ultra",
+        "label": "ultra"
+      }
+    ]
+  },
+  {
+    "key": "world_height_shadow_quality",
+    "label": "Height-map shadow quality",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "0",
+        "label": "0"
+      },
+      {
+        "value": "1",
+        "label": "1"
+      },
+      {
+        "value": "2",
+        "label": "2"
+      },
+      {
+        "value": "3",
+        "label": "3"
+      }
+    ]
+  },
+  {
+    "key": "map_msaa",
+    "label": "Map multisampling",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "off",
+        "label": "off"
+      },
+      {
+        "value": "on",
+        "label": "on"
+      }
+    ]
+  },
+  {
+    "key": "vrs_enabled",
+    "label": "Variable-rate shading",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "off",
+        "label": "off"
+      },
+      {
+        "value": "on",
+        "label": "on"
+      }
+    ]
+  },
+  {
+    "key": "timecycle_quality",
+    "label": "Time-of-day quality",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "low",
+        "label": "low"
+      },
+      {
+        "value": "medium",
+        "label": "medium"
+      },
+      {
+        "value": "high",
+        "label": "high"
+      },
+      {
+        "value": "ultra",
+        "label": "ultra"
+      }
+    ]
+  },
+  {
+    "key": "manual_mip_bias",
+    "label": "Texture level bias",
+    "section": "untested",
+    "values": [
+      {
+        "value": "default",
+        "label": "default"
+      },
+      {
+        "value": "-2",
+        "label": "-2"
+      },
+      {
+        "value": "-1",
+        "label": "-1"
+      },
+      {
+        "value": "-0.5",
+        "label": "-0.5"
+      },
+      {
+        "value": "0",
+        "label": "0"
+      },
+      {
+        "value": "0.5",
+        "label": "0.5"
+      },
+      {
+        "value": "1",
+        "label": "1"
+      }
+    ]
+  }
+]

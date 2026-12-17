@@ -1,0 +1,55 @@
+mod commands;
+
+use hive_core::{migration, paths::StationRoots};
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    if let Some(roots) = StationRoots::from_environment() {
+        let _ = roots.ensure_layout();
+        if let Some(local_app_data) = std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from)
+        {
+            let current_exe = std::env::current_exe().ok();
+            let seed_roots = migration::default_read_only_seed_roots();
+            let _ = migration::run_startup_install_and_migration(
+                &roots,
+                current_exe.as_deref(),
+                &local_app_data,
+                &seed_roots,
+                true,
+            );
+        }
+    }
+
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .invoke_handler(tauri::generate_handler![
+            commands::get_bootstrap_state,
+            commands::refresh_portwatch,
+            commands::run_install_and_migration,
+            commands::save_settings,
+            commands::audit_port_source,
+            commands::sync_port_source,
+            commands::build_port,
+            commands::launch_port,
+            commands::stop_running_port,
+            commands::read_port_log,
+            commands::sanitize_port,
+            commands::read_port_settings,
+            commands::save_port_settings,
+            commands::preview_smart_preset,
+            commands::apply_smart_preset,
+            commands::run_diagnostics,
+            commands::check_toolchain,
+            commands::sync_official_sdk,
+            commands::scan_mods,
+            commands::sync_saves,
+            commands::list_save_backups,
+            commands::restore_save_backup,
+            commands::import_legacy_saves,
+            commands::verify_game_integrity,
+            commands::detect_hardware_opt_in,
+            commands::open_managed_folder,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running HiVE Station");
+}

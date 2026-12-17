@@ -1,0 +1,60 @@
+# Build outputs
+/target
+**/target
+Cargo.lock.bak
+**/*.rs.bk
+*.pdb
+
+# Node / Frontend / Tauri build artifacts (Etapa 2)
+node_modules/
+dist/
+build/
+.vite/
+*.local
+apps/desktop/src-tauri/gen/
+
+# IDE & OS
+.vs/
+.vscode/
+.idea/
+*.suo
+*.user
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# AI assistant notes & local review files (NEVER commit to public repos)
+CLAUDE.md
+AGENTS.md
+GEMINI.md
+PROJECT_CONTEXT.md
+.claude/
+.cursor/
+.opencode/
+.gemini/
+.antigravity/
+.github/muse-instructions.md
+docs/ANTIGRAVITY-REVIEW-*.md
+ANTIGRAVITY-REVIEW-*.md
+
+# User runtime data, saves, private docs & secrets
+.env
+.env.*
+*.log
+*.bak
+*.quarantined
+*.key
+*.pem
+*.pfx
+*.p12
+*.sav
+*.save
+*secrets*
+*credentials*
+migration-report.json
+security-manifest.json
+settings.ini
+Release_Upload/
+Docs_Privados_Local/
+SAVES_GTA6/
+SharedSaves/
