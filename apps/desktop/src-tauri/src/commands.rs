@@ -193,7 +193,7 @@ pub fn audit_port_source(slug: String) -> Result<ScanReport, String> {
 pub async fn sync_port_source(slug: String) -> Result<RunnerOutput<PathBuf>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let roots = resolve_roots()?;
-        let port = ports::find_by_slug(&slug)
+        let port = ports::find_in_catalog(&roots, &slug)
             .ok_or_else(|| format!("Unknown port slug: {slug}"))?;
         runner::sync_source(&port, &roots).map_err(|err| err.message)
     })
@@ -208,7 +208,7 @@ pub async fn build_port(
 ) -> Result<RunnerOutput<BuildArtifact>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let roots = resolve_roots()?;
-        let port = ports::find_by_slug(&slug)
+        let port = ports::find_in_catalog(&roots, &slug)
             .ok_or_else(|| format!("Unknown port slug: {slug}"))?;
         let (_, source_dir, _) = ports::port_dirs(&roots, &port.slug)
             .ok_or_else(|| "Invalid port identifier.".to_string())?;

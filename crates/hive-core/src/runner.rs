@@ -9,6 +9,11 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
+
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -71,34 +76,158 @@ fn append_output(log: &mut Vec<String>, output: &Output) {
     }
 }
 
+fn apply_no_window(command: &mut Command) {
+    #[cfg(windows)]
+    {
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = command;
+    }
+}
+
+fn build_git_command(ssl_override: Option<&str>, args: &[&str], cwd: Option<&Path>) -> Command {
+    let mut command = Command::new("git");
+    apply_no_window(&mut command);
+    // Clear inherited credential helpers via CLI `-c` (NEVER via GIT_CONFIG_VALUE_0="",
+    // because Windows deletes empty env vars and causes `git` to abort with exit code 128).
+    command
+        .args(["-c", "credential.helper="])
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GCM_INTERACTIVE", "never")
+        .env_remove("GIT_CONFIG_COUNT")
+        .env_remove("GIT_CONFIG_KEY_0")
+        .env_remove("GIT_CONFIG_VALUE_0")
+        .env_remove("GIT_ASKPASS")
+        .env_remove("SSH_ASKPASS");
+    if let Some(ssl_opt) = ssl_override {
+        command.args(["-c", ssl_opt]);
+    }
+    command.args(args);
+    if let Some(cwd) = cwd {
+        command.current_dir(cwd);
+    }
+    command
+}
+
+fn extract_git_error_detail(output: &Output) -> String {
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let fatal_line = stderr
+        .lines()
+        .rev()
+        .map(str::trim)
+        .find(|line| {
+            line.starts_with("fatal:")
+                || line.starts_with("error:")
+                || line.starts_with("remote:")
+        })
+        .or_else(|| stderr.lines().rev().map(str::trim).find(|line| !line.is_empty()));
+
+    let detail = fatal_line.unwrap_or("sem detalhes no stderr");
+    let lower = stderr.to_ascii_lowercase();
+    if lower.contains("could not read username")
+        || lower.contains("authentication failed")
+        || lower.contains("repository not found")
+        || lower.contains("not found")
+    {
+        return format!(
+            "Repositório privado ou não encontrado (verifique se está público no Codeberg/GitHub): {detail}"
+        );
+    }
+    if lower.contains("schannel")
+        || lower.contains("revocation")
+        || lower.contains("ssl")
+        || lower.contains("certificate")
+    {
+        return format!("Erro TLS/SSL ao conectar ao servidor Git: {detail}");
+    }
+    detail.to_string()
+}
+
+fn is_tls_or_schannel_failure(output: &Output) -> bool {
+    let stderr = String::from_utf8_lossy(&output.stderr).to_ascii_lowercase();
+    stderr.contains("schannel")
+        || stderr.contains("crypt_e_no_revocation_check")
+        || stderr.contains("revocation")
+        || stderr.contains("sec_e_")
+        || stderr.contains("ssl certificate")
+        || stderr.contains("unable to get local issuer")
+}
+
+fn run_git_with_tls_fallback(
+    args: &[&str],
+    cwd: Option<&Path>,
+    cleanup_dir_on_retry: Option<&Path>,
+    log: &mut Vec<String>,
+) -> Result<String, RunnerError> {
+    let attempts: [Option<&str>; 3] = [
+        None,
+        Some("http.sslBackend=openssl"),
+        Some("http.schannelCheckRevoke=false"),
+    ];
+
+    let mut last_output: Option<Output> = None;
+    for (idx, ssl_opt) in attempts.iter().enumerate() {
+        if idx > 0 {
+            if let Some(dir) = cleanup_dir_on_retry
+                && dir.exists()
+            {
+                let _ = fs::remove_dir_all(dir);
+            }
+            if let Some(opt) = ssl_opt {
+                log.push(format!("[HIVE-NET] Retrying Git with -c {opt}..."));
+            }
+        }
+        let mut command = build_git_command(*ssl_opt, args, cwd);
+        let output = command.output().map_err(|error| {
+            failure(
+                format!("Git não pôde ser iniciado: {error}. Instale o Git for Windows e tente novamente."),
+                log.clone(),
+            )
+        })?;
+        append_output(log, &output);
+        if output.status.success() {
+            return Ok(String::from_utf8_lossy(&output.stdout).trim().to_string());
+        }
+        let retry_tls = is_tls_or_schannel_failure(&output);
+        last_output = Some(output);
+        if !retry_tls {
+            break;
+        }
+    }
+
+    let detail = last_output
+        .as_ref()
+        .map(extract_git_error_detail)
+        .unwrap_or_else(|| "erro desconhecido".to_string());
+    let status_text = last_output
+        .as_ref()
+        .map(|o| o.status.to_string())
+        .unwrap_or_else(|| "exit 1".to_string());
+    Err(failure(
+        format!("Falha no Git ({status_text}): {detail}"),
+        log.clone(),
+    ))
+}
+
 fn run_git(
     args: &[&str],
     cwd: Option<&Path>,
     log: &mut Vec<String>,
 ) -> Result<String, RunnerError> {
-    let mut command = Command::new("git");
-    command
-        .args(args)
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .env("GCM_INTERACTIVE", "never")
-        .env("GIT_ASKPASS", "echo")
-        .env("SSH_ASKPASS", "echo")
-        .env("GIT_CONFIG_COUNT", "1")
-        .env("GIT_CONFIG_KEY_0", "credential.helper")
-        .env("GIT_CONFIG_VALUE_0", "");
-    if let Some(cwd) = cwd {
-        command.current_dir(cwd);
-    }
+    let mut command = build_git_command(None, args, cwd);
     let output = command.output().map_err(|error| {
         failure(
-            format!("Git could not be started: {error}. Install Git for Windows and try again."),
+            format!("Git não pôde ser iniciado: {error}. Instale o Git for Windows e tente novamente."),
             log.clone(),
         )
     })?;
     append_output(log, &output);
     if !output.status.success() {
+        let detail = extract_git_error_detail(&output);
         return Err(failure(
-            format!("Git {} failed with {}.", args.join(" "), output.status),
+            format!("Falha no Git ({}): {detail}", output.status),
             log.clone(),
         ));
     }
@@ -174,9 +303,10 @@ pub fn sync_source(
                 log,
             ));
         }
-        run_git(
+        run_git_with_tls_fallback(
             &["fetch", "--prune", "--no-tags", "origin"],
             Some(&source),
+            None,
             &mut log,
         )?;
         let upstream = run_git(
@@ -202,30 +332,13 @@ pub fn sync_source(
                 log.clone(),
             )
         })?;
-        let mut command = Command::new("git");
-        command
-            .args(["clone", "--no-tags", "--depth", "1", "--", &port.git_url])
-            .arg(&source)
-            .env("GIT_TERMINAL_PROMPT", "0")
-            .env("GCM_INTERACTIVE", "never")
-            .env("GIT_ASKPASS", "echo")
-            .env("SSH_ASKPASS", "echo")
-            .env("GIT_CONFIG_COUNT", "1")
-            .env("GIT_CONFIG_KEY_0", "credential.helper")
-            .env("GIT_CONFIG_VALUE_0", "");
-        let output = command.output().map_err(|error| {
-            failure(
-                format!("Git could not be started: {error}."),
-                log.clone(),
-            )
-        })?;
-        append_output(&mut log, &output);
-        if !output.status.success() {
-            return Err(failure(
-                format!("Git clone failed with {}.", output.status),
-                log,
-            ));
-        }
+        let source_str = source.to_string_lossy().to_string();
+        run_git_with_tls_fallback(
+            &["clone", "--no-tags", "--depth", "1", "--", &port.git_url, &source_str],
+            None,
+            Some(&source),
+            &mut log,
+        )?;
     }
 
     if let Ok(removed) = security::neutralize_unsafe_scripts(&source) {
@@ -291,7 +404,9 @@ pub fn build_source(
     ensure_no_links(&install_dir)?;
 
     let mut log = vec![format!("Source: {}", source.display())];
-    let metadata_output = Command::new("cargo")
+    let mut metadata_cmd = Command::new("cargo");
+    apply_no_window(&mut metadata_cmd);
+    let metadata_output = metadata_cmd
         .args(["metadata", "--format-version", "1", "--no-deps", "--offline"])
         .current_dir(source)
         .output()
@@ -328,7 +443,9 @@ pub fn build_source(
             log.clone(),
         )
     })?;
-    let output = Command::new("cargo")
+    let mut build_cmd = Command::new("cargo");
+    apply_no_window(&mut build_cmd);
+    let output = build_cmd
         .args(["build", "--release", "--workspace"])
         .current_dir(source)
         .env("CARGO_TARGET_DIR", &target_dir)
@@ -342,8 +459,12 @@ pub fn build_source(
         })?;
     append_output(&mut log, &output);
     if !output.status.success() {
+        let detail = extract_git_error_detail(&output);
         return Err(failure(
-            format!("cargo build --release --workspace failed with {}.", output.status),
+            format!(
+                "cargo build --release --workspace falhou ({}): {detail}",
+                output.status
+            ),
             log,
         ));
     }
@@ -798,5 +919,15 @@ mod tests {
         assert!(!plan_after.env_vars.contains_key("LARP_UPSCALER"));
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn git_command_uses_cli_credential_override_and_runs_cleanly() {
+        let mut log = Vec::new();
+        let version = run_git(&["--version"], None, &mut log).unwrap();
+        assert!(
+            version.to_ascii_lowercase().contains("git version"),
+            "unexpected git version output: {version}"
+        );
     }
 }
