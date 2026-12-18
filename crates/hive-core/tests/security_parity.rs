@@ -39,7 +39,7 @@ fn hardened_codeberg_repos_scan_clean_when_present_locally() {
         return;
     };
 
-    for repo_name in ["HiveQueen-Victory-Bogdy", "HiVE_CNF_Clean"] {
+    for repo_name in ["HiVEEdition_VictoryBogdy", "HiVEEdition_CNF"] {
         let repo = parent.join(repo_name);
         if repo.is_dir() {
             let report = scan_repo_for_breaches(&repo);
