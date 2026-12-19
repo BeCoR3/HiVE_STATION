@@ -223,6 +223,20 @@ pub async fn build_port(
             .ok_or_else(|| format!("Unknown port slug: {slug}"))?;
         let (_, source_dir, _) = ports::port_dirs(&roots, &port.slug)
             .ok_or_else(|| "Invalid port identifier.".to_string())?;
+
+        // If official HiVE EDITION and either source isn't cloned or Cargo isn't installed,
+        // automatically install the SHA-256-verified pre-compiled Release (zero Git / zero Rust needed).
+        let has_source = source_dir.join("Cargo.toml").is_file();
+        if port.official_locked && (!has_source || !runner::has_cargo_toolchain()) {
+            match runner::install_prebuilt_official_release(&port, &roots) {
+                Ok(out) => return Ok(out),
+                Err(prebuilt_err) if !has_source => return Err(prebuilt_err.message),
+                Err(_) => {
+                    // Fall through to local compilation if source is present
+                }
+            }
+        }
+
         runner::build_source(&port, &source_dir, &roots, allow_breach_override)
             .map_err(|err| err.message)
     })

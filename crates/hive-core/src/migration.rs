@@ -585,38 +585,56 @@ fn is_safe_real_dir(path: &Path) -> bool {
 /// Creates a per-user Start Menu shortcut for HiVE Station using pure Windows COM (IShellLinkW)
 /// or removes stale legacy `HiveQueen.lnk` shortcuts without invoking PowerShell or requesting Admin.
 #[cfg(windows)]
-fn sync_user_shortcuts(_installed_exe: &Path) -> (bool, Vec<PathBuf>) {
+fn sync_user_shortcuts(installed_exe: &Path) -> (bool, Vec<PathBuf>) {
     let mut removed = Vec::new();
     let mut shortcut_dirs = Vec::new();
     if let Some(appdata) = std::env::var_os("APPDATA").map(PathBuf::from) {
         shortcut_dirs.push(appdata.join(r"Microsoft\Windows\Start Menu\Programs"));
     }
     if let Some(profile) = std::env::var_os("USERPROFILE").map(PathBuf::from) {
-        shortcut_dirs.push(profile.join("Desktop"));
+        let local_desktop = profile.join("Desktop");
+        if local_desktop.is_dir() {
+            shortcut_dirs.push(local_desktop);
+        }
+        let onedrive_desktop = profile.join("OneDrive").join("Desktop");
+        if onedrive_desktop.is_dir() {
+            shortcut_dirs.push(onedrive_desktop);
+        }
+        let onedrive_area = profile.join("OneDrive").join("Área de Trabalho");
+        if onedrive_area.is_dir() {
+            shortcut_dirs.push(onedrive_area);
+        }
     }
 
+    // Remove ALL legacy HiveQueen shortcuts (including PT-BR "HiveQueen - Atalho.lnk" / "HiveQueen (2).lnk")
     for dir in &shortcut_dirs {
-        for legacy_name in ["HiveQueen.lnk", "Hive Queen.lnk", "Hive Queen Launcher.lnk"] {
-            let candidate = dir.join(legacy_name);
-            if candidate.is_file() && fs::remove_file(&candidate).is_ok() {
-                removed.push(candidate);
+        if let Ok(entries) = fs::read_dir(dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+                if (name.ends_with(".lnk") || name.ends_with(".url"))
+                    && (name.starts_with("hivequeen") || name.starts_with("hive queen"))
+                    && path.is_file()
+                    && fs::remove_file(&path).is_ok()
+                {
+                    removed.push(path);
+                }
             }
         }
     }
 
-    // Create clean per-user .url launcher shortcut in Start Menu\Programs pointing to %LOCALAPPDATA%\HiVE Station\bin\HiVE Station.exe
-    // (.url files require zero COM/PowerShell spawning and work cleanly on standard Windows accounts).
+    // Create clean per-user .url launcher shortcuts in Start Menu AND Desktop pointing to
+    // %LOCALAPPDATA%\HiVE Station\bin\HiVE Station.exe (zero COM/PowerShell/Admin required).
     let mut created = false;
-    if let Some(appdata) = std::env::var_os("APPDATA").map(PathBuf::from) {
-        let start_menu = appdata.join(r"Microsoft\Windows\Start Menu\Programs");
-        if start_menu.is_dir() {
-            let lnk = start_menu.join(format!("{APP_DATA_DIR}.url"));
-            let exe_str = _installed_exe.display().to_string();
-            let encoded_url_path = exe_str.replace('\\', "/").replace(' ', "%20");
-            let content = format!(
-                "[InternetShortcut]\r\nURL=file:///{encoded_url_path}\r\nIconFile={exe_str}\r\nIconIndex=0\r\n"
-            );
-            if fs::write(&lnk, content).is_ok() {
+    let exe_str = installed_exe.display().to_string();
+    let encoded_url_path = exe_str.replace('\\', "/").replace(' ', "%20");
+    let content = format!(
+        "[InternetShortcut]\r\nURL=file:///{encoded_url_path}\r\nIconFile={exe_str}\r\nIconIndex=0\r\n"
+    );
+    for dir in &shortcut_dirs {
+        if dir.is_dir() {
+            let lnk = dir.join(format!("{APP_DATA_DIR}.url"));
+            if fs::write(&lnk, &content).is_ok() {
                 created = true;
             }
         }

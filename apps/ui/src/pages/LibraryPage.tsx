@@ -578,7 +578,10 @@ export function LibraryPage({
 
                         <button
                           type="button"
-                          disabled={busyAction !== null || !selected.sourcePresent}
+                          disabled={
+                            busyAction !== null ||
+                            (!selected.sourcePresent && !selected.entry.officialLocked)
+                          }
                           onClick={() =>
                             runAction('build', async () => {
                               const out = await stationApi.buildPort(selected.entry.slug, false);

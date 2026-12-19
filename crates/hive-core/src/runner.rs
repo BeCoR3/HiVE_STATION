@@ -263,8 +263,527 @@ fn ensure_no_links(path: &Path) -> Result<(), RunnerError> {
     }
 }
 
-/// Clones a port into `%LOCALAPPDATA%\HiVE Station\sources\<slug>` or fast-forwards it,
-/// refusing dirty trees and automatically neutralizing any unsafe `.bat`/`.ps1` scripts.
+pub fn has_cargo_toolchain() -> bool {
+    is_tool_available("cargo")
+}
+
+fn is_tool_available(program: &str) -> bool {
+    let mut cmd = Command::new(program);
+    apply_no_window(&mut cmd);
+    cmd.arg("--version")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
+fn archive_zip_urls_for_git(git_url: &str) -> Vec<String> {
+    let clean = git_url.trim().trim_end_matches('/').trim_end_matches(".git");
+    if clean.starts_with("https://codeberg.org/") {
+        vec![
+            format!("{clean}/archive/main.zip"),
+            format!("{clean}/archive/master.zip"),
+        ]
+    } else if clean.starts_with("https://github.com/") {
+        vec![
+            format!("{clean}/archive/refs/heads/main.zip"),
+            format!("{clean}/archive/refs/heads/master.zip"),
+        ]
+    } else {
+        vec![
+            format!("{clean}/archive/main.zip"),
+            format!("{clean}/archive/master.zip"),
+        ]
+    }
+}
+
+#[cfg(windows)]
+fn winhttp_download_https(url: &str, max_bytes: usize) -> Result<Vec<u8>, String> {
+    use std::ffi::c_void;
+    use std::ptr::{null, null_mut};
+
+    const WINHTTP_ACCESS_TYPE_DEFAULT_PROXY: u32 = 0;
+    const WINHTTP_FLAG_SECURE: u32 = 0x0080_0000;
+    const WINHTTP_OPTION_REDIRECT_POLICY: u32 = 88;
+    const WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP: u32 = 1;
+    const WINHTTP_QUERY_STATUS_CODE: u32 = 19;
+    const WINHTTP_QUERY_FLAG_NUMBER: u32 = 0x2000_0000;
+
+    #[link(name = "winhttp")]
+    unsafe extern "system" {
+        fn WinHttpOpen(
+            agent: *const u16,
+            access_type: u32,
+            proxy: *const u16,
+            bypass: *const u16,
+            flags: u32,
+        ) -> *mut c_void;
+        fn WinHttpSetTimeouts(
+            handle: *mut c_void,
+            resolve: i32,
+            connect: i32,
+            send: i32,
+            receive: i32,
+        ) -> i32;
+        fn WinHttpSetOption(
+            handle: *mut c_void,
+            option: u32,
+            buffer: *const c_void,
+            buffer_len: u32,
+        ) -> i32;
+        fn WinHttpConnect(
+            session: *mut c_void,
+            server: *const u16,
+            port: u16,
+            reserved: u32,
+        ) -> *mut c_void;
+        fn WinHttpOpenRequest(
+            connect: *mut c_void,
+            verb: *const u16,
+            object_name: *const u16,
+            version: *const u16,
+            referrer: *const u16,
+            accept_types: *const *const u16,
+            flags: u32,
+        ) -> *mut c_void;
+        fn WinHttpSendRequest(
+            request: *mut c_void,
+            headers: *const u16,
+            headers_len: u32,
+            optional: *mut c_void,
+            optional_len: u32,
+            total_len: u32,
+            context: usize,
+        ) -> i32;
+        fn WinHttpReceiveResponse(request: *mut c_void, reserved: *mut c_void) -> i32;
+        fn WinHttpQueryHeaders(
+            request: *mut c_void,
+            info_level: u32,
+            name: *const u16,
+            buffer: *mut c_void,
+            buffer_len: *mut u32,
+            index: *mut u32,
+        ) -> i32;
+        fn WinHttpReadData(
+            request: *mut c_void,
+            buffer: *mut c_void,
+            to_read: u32,
+            read: *mut u32,
+        ) -> i32;
+        fn WinHttpCloseHandle(handle: *mut c_void) -> i32;
+    }
+
+    struct Handle(*mut c_void);
+    impl Drop for Handle {
+        fn drop(&mut self) {
+            if !self.0.is_null() {
+                unsafe {
+                    WinHttpCloseHandle(self.0);
+                }
+            }
+        }
+    }
+
+    let stripped = url
+        .trim()
+        .strip_prefix("https://")
+        .ok_or_else(|| "URL deve usar HTTPS.".to_string())?;
+    let (host, path) = match stripped.find('/') {
+        Some(idx) => (&stripped[..idx], &stripped[idx..]),
+        None => (stripped, "/"),
+    };
+    if host.is_empty() || host.contains(['\r', '\n', ' ']) {
+        return Err("Host HTTPS inválido.".into());
+    }
+
+    let wide = |s: &str| -> Vec<u16> { s.encode_utf16().chain(Some(0)).collect() };
+    let agent = wide("HiVE-Station/0.2");
+    let host_w = wide(host);
+    let verb_w = wide("GET");
+    let path_w = wide(path);
+
+    unsafe {
+        let session = Handle(WinHttpOpen(
+            agent.as_ptr(),
+            WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+            null(),
+            null(),
+            0,
+        ));
+        if session.0.is_null() {
+            return Err("WinHttpOpen falhou.".into());
+        }
+        let _ = WinHttpSetTimeouts(session.0, 8000, 15000, 15000, 60000);
+        let connect = Handle(WinHttpConnect(session.0, host_w.as_ptr(), 443, 0));
+        if connect.0.is_null() {
+            return Err(format!("Falha ao conectar em {host}."));
+        }
+        let req = Handle(WinHttpOpenRequest(
+            connect.0,
+            verb_w.as_ptr(),
+            path_w.as_ptr(),
+            null(),
+            null(),
+            null(),
+            WINHTTP_FLAG_SECURE,
+        ));
+        if req.0.is_null() {
+            return Err("Falha ao abrir requisição HTTPS.".into());
+        }
+        let policy = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
+        let _ = WinHttpSetOption(
+            req.0,
+            WINHTTP_OPTION_REDIRECT_POLICY,
+            (&raw const policy).cast(),
+            std::mem::size_of::<u32>() as u32,
+        );
+        if WinHttpSendRequest(req.0, null(), 0, null_mut(), 0, 0, 0) == 0
+            || WinHttpReceiveResponse(req.0, null_mut()) == 0
+        {
+            return Err(format!("Sem resposta HTTPS de {url}."));
+        }
+        let mut status_code: u32 = 0;
+        let mut status_len = std::mem::size_of::<u32>() as u32;
+        if WinHttpQueryHeaders(
+            req.0,
+            WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+            null(),
+            (&raw mut status_code).cast(),
+            &raw mut status_len,
+            null_mut(),
+        ) == 0
+            || status_code != 200
+        {
+            return Err(format!("HTTP {status_code} em {url}."));
+        }
+        let mut buf = Vec::new();
+        let mut chunk = [0u8; 32768];
+        loop {
+            let mut read: u32 = 0;
+            if WinHttpReadData(
+                req.0,
+                chunk.as_mut_ptr().cast(),
+                chunk.len() as u32,
+                &raw mut read,
+            ) == 0
+            {
+                return Err("Erro durante download HTTPS.".into());
+            }
+            if read == 0 {
+                break;
+            }
+            if buf.len() + read as usize > max_bytes {
+                return Err("Download excedeu o limite seguro de tamanho.".into());
+            }
+            buf.extend_from_slice(&chunk[..read as usize]);
+        }
+        Ok(buf)
+    }
+}
+
+#[cfg(not(windows))]
+fn winhttp_download_https(_url: &str, _max_bytes: usize) -> Result<Vec<u8>, String> {
+    Err("Download WinHTTP disponível apenas no Windows.".into())
+}
+
+fn extract_zip_native_tar(zip_path: &Path, dest_dir: &Path, strip_top: bool) -> Result<(), String> {
+    fs::create_dir_all(dest_dir)
+        .map_err(|e| format!("Não foi possível criar pasta de extração: {e}"))?;
+    let sys_root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_string());
+    let tar_exe = PathBuf::from(sys_root).join("System32").join("tar.exe");
+    let mut cmd = Command::new(&tar_exe);
+    apply_no_window(&mut cmd);
+    cmd.arg("-xf").arg(zip_path).arg("-C").arg(dest_dir);
+    if strip_top {
+        cmd.arg("--strip-components=1");
+    }
+    let out = cmd
+        .output()
+        .map_err(|e| format!("Falha ao iniciar tar.exe do Windows: {e}"))?;
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        return Err(format!(
+            "Falha ao extrair arquivo ZIP ({}): {}",
+            out.status,
+            stderr.trim()
+        ));
+    }
+    Ok(())
+}
+
+fn sync_source_via_https_zip(
+    port: &PortEntry,
+    source: &Path,
+    log: &mut Vec<String>,
+) -> Result<String, RunnerError> {
+    let parent = source
+        .parent()
+        .ok_or_else(|| failure("Isolated source path has no parent directory.", log.clone()))?;
+    fs::create_dir_all(parent)
+        .map_err(|e| failure(format!("Could not create source parent dir: {e}"), log.clone()))?;
+
+    let urls = archive_zip_urls_for_git(&port.git_url);
+    let mut downloaded: Option<(String, Vec<u8>)> = None;
+    let mut last_err = String::new();
+    for url in &urls {
+        log.push(format!("[HIVE-DL] Baixando código sem Git via HTTPS: {url}"));
+        match winhttp_download_https(url, 150 * 1024 * 1024) {
+            Ok(bytes) if bytes.len() > 256 => {
+                downloaded = Some((url.clone(), bytes));
+                break;
+            }
+            Ok(_) => last_err = format!("Arquivo ZIP vazio em {url}."),
+            Err(err) => last_err = err,
+        }
+    }
+    let Some((used_url, bytes)) = downloaded else {
+        return Err(failure(
+            format!("Não foi possível baixar o código-fonte sem Git: {last_err}"),
+            log.clone(),
+        ));
+    };
+
+    let tmp_zip = parent.join(format!("{}.archive.zip", port.slug));
+    let staging = parent.join(format!("{}.staging", port.slug));
+    let _ = fs::remove_file(&tmp_zip);
+    let _ = fs::remove_dir_all(&staging);
+
+    fs::write(&tmp_zip, &bytes)
+        .map_err(|e| failure(format!("Falha ao gravar ZIP temporário: {e}"), log.clone()))?;
+    let extract_res = extract_zip_native_tar(&tmp_zip, &staging, true);
+    let _ = fs::remove_file(&tmp_zip);
+    if let Err(err) = extract_res {
+        let _ = fs::remove_dir_all(&staging);
+        return Err(failure(err, log.clone()));
+    }
+
+    if source.exists() {
+        let _ = fs::remove_dir_all(source);
+    }
+    if let Err(err) = fs::rename(&staging, source) {
+        let _ = fs::remove_dir_all(&staging);
+        return Err(failure(
+            format!("Falha ao mover código extraído para {}: {err}", source.display()),
+            log.clone(),
+        ));
+    }
+    log.push(format!("[HIVE-DL] Código baixado com sucesso (sem Git) de {used_url}."));
+    Ok("zip-main".to_string())
+}
+
+/// Downloads and SHA-256 verifies the official pre-compiled Release of a HiVE EDITION port
+/// directly from Codeberg (works on standard Windows accounts with ZERO Git, ZERO Rust, ZERO Admin).
+pub fn install_prebuilt_official_release(
+    port: &PortEntry,
+    roots: &StationRoots,
+) -> Result<RunnerOutput<BuildArtifact>, RunnerError> {
+    ensure_port_allowed(port)?;
+    let (owner, repo) = match port.slug.as_str() {
+        ports::HIVE_VICTORY_SLUG => ("HiveQueen27", "HiVE_EDITION"),
+        ports::HIVE_CNF_SLUG => ("HiveQueen27", "HiVE_CNF_CLEAN"),
+        _ => {
+            return Err(failure(
+                "Instalação pré-compilada sem Rust só está disponível para builds oficiais HiVE EDITION.",
+                Vec::new(),
+            ));
+        }
+    };
+
+    let Some(install_dir) = roots.port_install(&port.slug) else {
+        return Err(failure("Invalid port identifier.", Vec::new()));
+    };
+    ensure_no_links(&install_dir)?;
+
+    let mut log = vec![format!(
+        "[HIVE-RELEASE] Consultando Release oficial pré-compilada de {owner}/{repo} no Codeberg..."
+    )];
+    let api_url = format!("https://codeberg.org/api/v1/repos/{owner}/{repo}/releases/latest");
+    let raw_json = winhttp_download_https(&api_url, 2 * 1024 * 1024)
+        .map_err(|e| failure(format!("Sem Release pré-compilada disponível para {owner}/{repo}: {e}"), log.clone()))?;
+    let release: Value = serde_json::from_slice(&raw_json)
+        .map_err(|e| failure(format!("JSON da Release inválido: {e}"), log.clone()))?;
+
+    let tag = release
+        .get("tag_name")
+        .and_then(Value::as_str)
+        .unwrap_or("release")
+        .to_string();
+    let assets = release
+        .get("assets")
+        .and_then(Value::as_array)
+        .ok_or_else(|| failure("Release não contém arquivos anexados.", log.clone()))?;
+
+    let mut zip_asset: Option<(String, String)> = None;
+    let mut sums_url: Option<String> = None;
+    for asset in assets {
+        let name = asset.get("name").and_then(Value::as_str).unwrap_or("");
+        let url = asset
+            .get("browser_download_url")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        if !url.starts_with("https://codeberg.org/") {
+            continue;
+        }
+        if name.eq_ignore_ascii_case("SHA256SUMS.txt") {
+            sums_url = Some(url.to_string());
+        } else if name.to_ascii_lowercase().ends_with(".zip") {
+            zip_asset = Some((name.to_string(), url.to_string()));
+        }
+    }
+
+    let Some((zip_name, zip_url)) = zip_asset else {
+        return Err(failure(
+            format!("Release {tag} não possui pacote .zip pré-compilado."),
+            log,
+        ));
+    };
+    let Some(sums_url) = sums_url else {
+        return Err(failure(
+            format!("BLOQUEIO DE SEGURANÇA: Release {tag} não possui SHA256SUMS.txt para validação."),
+            log,
+        ));
+    };
+
+    log.push(format!("[HIVE-RELEASE] Baixando SHA256SUMS.txt ({tag})..."));
+    let sums_bytes = winhttp_download_https(&sums_url, 256 * 1024)
+        .map_err(|e| failure(format!("Falha ao baixar SHA256SUMS.txt: {e}"), log.clone()))?;
+    let sums_text = String::from_utf8_lossy(&sums_bytes);
+    let expected_sha = sums_text
+        .lines()
+        .find_map(|line| {
+            let mut parts = line.split_whitespace();
+            let hash = parts.next()?;
+            let fname = parts.next()?.trim_start_matches('*');
+            if hash.len() == 64
+                && hash.bytes().all(|b| b.is_ascii_hexdigit())
+                && fname.eq_ignore_ascii_case(&zip_name)
+            {
+                Some(hash.to_ascii_lowercase())
+            } else {
+                None
+            }
+        })
+        .ok_or_else(|| {
+            failure(
+                format!("BLOQUEIO DE SEGURANÇA: hash SHA-256 de '{zip_name}' não encontrado em SHA256SUMS.txt."),
+                log.clone(),
+            )
+        })?;
+
+    log.push(format!("[HIVE-RELEASE] Baixando pacote oficial {zip_name}..."));
+    let zip_bytes = winhttp_download_https(&zip_url, 200 * 1024 * 1024)
+        .map_err(|e| failure(format!("Falha ao baixar {zip_name}: {e}"), log.clone()))?;
+
+    fs::create_dir_all(&install_dir)
+        .map_err(|e| failure(format!("Falha ao criar pasta da build: {e}"), log.clone()))?;
+    let tmp_zip = install_dir.join(format!("{zip_name}.tmp"));
+    fs::write(&tmp_zip, &zip_bytes)
+        .map_err(|e| failure(format!("Falha ao gravar pacote ZIP: {e}"), log.clone()))?;
+
+    let actual_zip_sha = security::sha256_file(&tmp_zip)
+        .map_err(|e| failure(format!("Falha ao calcular SHA-256 do pacote: {e}"), log.clone()))?;
+    if !actual_zip_sha.eq_ignore_ascii_case(&expected_sha) {
+        let _ = fs::remove_file(&tmp_zip);
+        return Err(failure(
+            format!(
+                "BLOQUEIO DE SEGURANÇA: SHA-256 de {zip_name} não confere! Esperado {expected_sha}, obtido {actual_zip_sha}."
+            ),
+            log,
+        ));
+    }
+    log.push(format!("[HIVE-SHIELD] SHA-256 verificado com sucesso ({actual_zip_sha})."));
+
+    let staging = install_dir.join("_release_staging");
+    let _ = fs::remove_dir_all(&staging);
+    let extract_res = extract_zip_native_tar(&tmp_zip, &staging, false);
+    let _ = fs::remove_file(&tmp_zip);
+    if let Err(err) = extract_res {
+        let _ = fs::remove_dir_all(&staging);
+        return Err(failure(err, log));
+    }
+
+    // Copy extracted files into install_dir without ever touching user's data/ saves
+    let copy_root = flatten_single_subdir(&staging);
+    copy_release_tree_preserving_data(&copy_root, &install_dir)
+        .map_err(|e| failure(format!("Falha ao instalar arquivos da Release: {e}"), log.clone()))?;
+    let _ = fs::remove_dir_all(&staging);
+    let _ = security::neutralize_unsafe_scripts(&install_dir);
+    let _ = security::clean_legacy_hardening_artifacts(&install_dir, &roots.quarantine());
+
+    let Some(installed_exe) = ports::find_installed_executable(&install_dir, &port.slug) else {
+        return Err(failure(
+            "Pacote extraído, mas nenhum executável da build foi encontrado.",
+            log,
+        ));
+    };
+
+    let shader_dir = install_dir.join("shaders").join("replace");
+    let shader_opt = shader_dir.is_dir().then_some(shader_dir.as_path());
+    let pinned = security::pin_compiled_binary(
+        &installed_exe,
+        &format!("port:{}", port.slug),
+        &zip_url,
+        shader_opt,
+        Some(tag.clone()),
+        0,
+        &roots.security_manifest(),
+    )
+    .map_err(|e| failure(format!("Falha ao pinar binário no manifesto: {e}"), log.clone()))?;
+
+    log.push(format!(
+        "[HIVE-RELEASE] Build oficial {tag} pronta para jogar em {}!",
+        installed_exe.display()
+    ));
+
+    Ok(RunnerOutput {
+        value: BuildArtifact {
+            source: install_dir,
+            executable: installed_exe,
+            revision: Some(tag),
+            sha256: pinned.sha256,
+            breach_count: 0,
+        },
+        log,
+    })
+}
+
+fn flatten_single_subdir(dir: &Path) -> PathBuf {
+    if let Ok(entries) = fs::read_dir(dir) {
+        let items: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
+        if items.len() == 1 && items[0].is_dir() {
+            return items[0].clone();
+        }
+    }
+    dir.to_path_buf()
+}
+
+fn copy_release_tree_preserving_data(src: &Path, dst: &Path) -> io::Result<()> {
+    fs::create_dir_all(dst)?;
+    for entry in fs::read_dir(src)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let lower = name.to_string_lossy().to_ascii_lowercase();
+        if lower == "data" || lower == "data-mp" {
+            continue;
+        }
+        let s_path = entry.path();
+        let d_path = dst.join(&name);
+        let meta = fs::symlink_metadata(&s_path)?;
+        if meta.file_type().is_symlink() || is_reparse_point(&meta) {
+            continue;
+        }
+        if meta.is_dir() {
+            copy_release_tree_preserving_data(&s_path, &d_path)?;
+        } else if meta.is_file() {
+            fs::copy(&s_path, &d_path)?;
+        }
+    }
+    Ok(())
+}
+
+/// Clones a port into `%LOCALAPPDATA%\HiVE Station\sources\<slug>` or fast-forwards it.
+/// Automatically falls back to native WinHTTP HTTPS ZIP download + Windows `tar.exe`
+/// when `git` is not installed (zero Git or Admin required on standard user accounts).
 pub fn sync_source(
     port: &PortEntry,
     roots: &StationRoots,
@@ -282,64 +801,77 @@ pub fn sync_source(
     ensure_no_links(&source)?;
     let mut log = vec![format!("Repository: {}", port.git_url)];
 
-    if source.exists() {
-        if !source.join(".git").exists() {
-            return Err(failure(
-                format!(
-                    "Isolated source folder exists without Git metadata: {}.",
-                    source.display()
-                ),
-                log,
-            ));
-        }
-        let status = run_git(
-            &["status", "--porcelain", "--untracked-files=normal"],
-            Some(&source),
-            &mut log,
-        )?;
-        if !status.is_empty() {
-            return Err(failure(
-                "Managed source has local changes; refusing to overwrite.",
-                log,
-            ));
-        }
-        run_git_with_tls_fallback(
-            &["fetch", "--prune", "--no-tags", "origin"],
-            Some(&source),
-            None,
-            &mut log,
-        )?;
-        let upstream = run_git(
-            &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"],
-            Some(&source),
-            &mut log,
-        )
-        .or_else(|_| {
-            run_git(
-                &["symbolic-ref", "--short", "refs/remotes/origin/HEAD"],
+    let has_git = is_tool_available("git");
+    let revision = if has_git && (!source.exists() || source.join(".git").exists()) {
+        if source.exists() {
+            let status = run_git(
+                &["status", "--porcelain", "--untracked-files=normal"],
+                Some(&source),
+                &mut log,
+            )?;
+            if !status.is_empty() {
+                return Err(failure(
+                    "Managed source has local changes; refusing to overwrite.",
+                    log,
+                ));
+            }
+            if run_git_with_tls_fallback(
+                &["fetch", "--prune", "--no-tags", "origin"],
+                Some(&source),
+                None,
+                &mut log,
+            )
+            .is_ok()
+            {
+                let upstream = run_git(
+                    &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"],
+                    Some(&source),
+                    &mut log,
+                )
+                .or_else(|_| {
+                    run_git(
+                        &["symbolic-ref", "--short", "refs/remotes/origin/HEAD"],
+                        Some(&source),
+                        &mut log,
+                    )
+                })?;
+                run_git(&["merge", "--ff-only", &upstream], Some(&source), &mut log)?;
+                run_git(&["rev-parse", "--short", "HEAD"], Some(&source), &mut log)?
+            } else {
+                log.push("[HIVE-DL] Git fetch falhou — alternando para download direto HTTPS ZIP...".into());
+                sync_source_via_https_zip(port, &source, &mut log)?
+            }
+        } else {
+            let parent = source.parent().ok_or_else(|| {
+                failure("Isolated source path has no parent directory.", log.clone())
+            })?;
+            fs::create_dir_all(parent).map_err(|error| {
+                failure(
+                    format!("Could not create isolated source folder: {error}"),
+                    log.clone(),
+                )
+            })?;
+            let source_str = source.to_string_lossy().to_string();
+            if run_git_with_tls_fallback(
+                &["clone", "--no-tags", "--depth", "1", "--", &port.git_url, &source_str],
+                None,
                 Some(&source),
                 &mut log,
             )
-        })?;
-        run_git(&["merge", "--ff-only", &upstream], Some(&source), &mut log)?;
+            .is_ok()
+            {
+                run_git(&["rev-parse", "--short", "HEAD"], Some(&source), &mut log)?
+            } else {
+                log.push("[HIVE-DL] Git clone falhou — alternando para download direto HTTPS ZIP...".into());
+                sync_source_via_https_zip(port, &source, &mut log)?
+            }
+        }
     } else {
-        let parent = source.parent().ok_or_else(|| {
-            failure("Isolated source path has no parent directory.", log.clone())
-        })?;
-        fs::create_dir_all(parent).map_err(|error| {
-            failure(
-                format!("Could not create isolated source folder: {error}"),
-                log.clone(),
-            )
-        })?;
-        let source_str = source.to_string_lossy().to_string();
-        run_git_with_tls_fallback(
-            &["clone", "--no-tags", "--depth", "1", "--", &port.git_url, &source_str],
-            None,
-            Some(&source),
-            &mut log,
-        )?;
-    }
+        if !has_git {
+            log.push("[HIVE-DL] Git não encontrado neste PC — baixando código-fonte direto via HTTPS ZIP (zero Git necessário).".into());
+        }
+        sync_source_via_https_zip(port, &source, &mut log)?
+    };
 
     if let Ok(removed) = security::neutralize_unsafe_scripts(&source) {
         for script in removed {
@@ -350,7 +882,6 @@ pub fn sync_source(
         }
     }
 
-    let revision = run_git(&["rev-parse", "--short", "HEAD"], Some(&source), &mut log)?;
     log.push(format!("Source ready at revision {revision}."));
     Ok(RunnerOutput { value: source, log })
 }
