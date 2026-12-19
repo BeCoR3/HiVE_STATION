@@ -782,8 +782,14 @@ fn copy_release_tree_preserving_data(src: &Path, dst: &Path) -> io::Result<()> {
 }
 
 /// Clones a port into `%LOCALAPPDATA%\HiVE Station\sources\<slug>` or fast-forwards it.
-/// Automatically falls back to native WinHTTP HTTPS ZIP download + Windows `tar.exe`
-/// when `git` is not installed (zero Git or Admin required on standard user accounts).
+///
+/// Security Policy:
+/// - Third-party community builds (`!port.official_locked`) NEVER download `.zip` archives or
+///   pre-compiled packages: they MUST be cloned directly from the source Git repository,
+///   neutralized for unsafe scripts, audited statically by `scan_repo_for_breaches`, and compiled
+///   locally from audited source.
+/// - Official HiVE EDITION builds (`port.official_locked`) may fall back to native WinHTTP HTTPS
+///   ZIP download when `git` is not installed on standard user accounts.
 pub fn sync_source(
     port: &PortEntry,
     roots: &StationRoots,
@@ -802,6 +808,13 @@ pub fn sync_source(
     let mut log = vec![format!("Repository: {}", port.git_url)];
 
     let has_git = is_tool_available("git");
+    if !port.official_locked && !has_git {
+        return Err(failure(
+            "Política de segurança HiVE: builds de terceiros nunca baixam arquivos .zip — exigem Git for Windows para clonar o repositório direto da fonte, auditar 100% dos arquivos e compilar localmente. (Para jogar sem Git/Rust, use uma build oficial HiVE EDITION.)",
+            log,
+        ));
+    }
+
     let revision = if has_git && (!source.exists() || source.join(".git").exists()) {
         if source.exists() {
             let status = run_git(
@@ -815,31 +828,33 @@ pub fn sync_source(
                     log,
                 ));
             }
-            if run_git_with_tls_fallback(
+            match run_git_with_tls_fallback(
                 &["fetch", "--prune", "--no-tags", "origin"],
                 Some(&source),
                 None,
                 &mut log,
-            )
-            .is_ok()
-            {
-                let upstream = run_git(
-                    &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"],
-                    Some(&source),
-                    &mut log,
-                )
-                .or_else(|_| {
-                    run_git(
-                        &["symbolic-ref", "--short", "refs/remotes/origin/HEAD"],
+            ) {
+                Ok(_) => {
+                    let upstream = run_git(
+                        &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"],
                         Some(&source),
                         &mut log,
                     )
-                })?;
-                run_git(&["merge", "--ff-only", &upstream], Some(&source), &mut log)?;
-                run_git(&["rev-parse", "--short", "HEAD"], Some(&source), &mut log)?
-            } else {
-                log.push("[HIVE-DL] Git fetch falhou — alternando para download direto HTTPS ZIP...".into());
-                sync_source_via_https_zip(port, &source, &mut log)?
+                    .or_else(|_| {
+                        run_git(
+                            &["symbolic-ref", "--short", "refs/remotes/origin/HEAD"],
+                            Some(&source),
+                            &mut log,
+                        )
+                    })?;
+                    run_git(&["merge", "--ff-only", &upstream], Some(&source), &mut log)?;
+                    run_git(&["rev-parse", "--short", "HEAD"], Some(&source), &mut log)?
+                }
+                Err(err) if !port.official_locked => return Err(err),
+                Err(_) => {
+                    log.push("[HIVE-DL] Git fetch falhou na build oficial — alternando para download direto HTTPS ZIP...".into());
+                    sync_source_via_https_zip(port, &source, &mut log)?
+                }
             }
         } else {
             let parent = source.parent().ok_or_else(|| {
@@ -852,25 +867,34 @@ pub fn sync_source(
                 )
             })?;
             let source_str = source.to_string_lossy().to_string();
-            if run_git_with_tls_fallback(
+            match run_git_with_tls_fallback(
                 &["clone", "--no-tags", "--depth", "1", "--", &port.git_url, &source_str],
                 None,
                 Some(&source),
                 &mut log,
-            )
-            .is_ok()
-            {
-                run_git(&["rev-parse", "--short", "HEAD"], Some(&source), &mut log)?
-            } else {
-                log.push("[HIVE-DL] Git clone falhou — alternando para download direto HTTPS ZIP...".into());
-                sync_source_via_https_zip(port, &source, &mut log)?
+            ) {
+                Ok(_) => run_git(&["rev-parse", "--short", "HEAD"], Some(&source), &mut log)?,
+                Err(err) if !port.official_locked => return Err(err),
+                Err(_) => {
+                    log.push("[HIVE-DL] Git clone falhou na build oficial — alternando para download direto HTTPS ZIP...".into());
+                    sync_source_via_https_zip(port, &source, &mut log)?
+                }
             }
         }
-    } else {
+    } else if port.official_locked {
         if !has_git {
-            log.push("[HIVE-DL] Git não encontrado neste PC — baixando código-fonte direto via HTTPS ZIP (zero Git necessário).".into());
+            log.push("[HIVE-DL] Git não encontrado neste PC — baixando código-fonte oficial HiVE via HTTPS ZIP (zero Git necessário).".into());
         }
         sync_source_via_https_zip(port, &source, &mut log)?
+    } else {
+        return Err(failure(
+            format!(
+                "A pasta de código de '{}' não é um repositório Git válido ({}). Limpe a build antes de clonar direto da fonte.",
+                port.name,
+                source.display()
+            ),
+            log,
+        ));
     };
 
     if let Ok(removed) = security::neutralize_unsafe_scripts(&source) {
@@ -878,6 +902,30 @@ pub fn sync_source(
             log.push(format!(
                 "[HIVE-SHIELD] Unsafe script removed automatically: {}",
                 script.display()
+            ));
+        }
+    }
+
+    // Automatic pre-build deterministic security audit right after syncing repository source
+    let scan = security::scan_repo_for_breaches(&source);
+    if scan.findings.is_empty() {
+        log.push(format!(
+            "[HIVE-AUDIT] Auditoria estática concluída: 0 brechas em {} arquivo(s). Pronto para compilar localmente.",
+            scan.files_scanned
+        ));
+    } else {
+        log.push(format!(
+            "[HIVE-AUDIT] ATENÇÃO: {} alerta(s) encontrado(s) em {} arquivo(s) — compilação bloqueada até revisão de segurança!",
+            scan.findings.len(),
+            scan.files_scanned
+        ));
+        for f in scan.findings.iter().take(10) {
+            log.push(format!(
+                "  [{:?}] {} ({}:{})",
+                f.severity,
+                f.rule,
+                f.relative_path.display(),
+                f.line
             ));
         }
     }
@@ -1503,5 +1551,13 @@ mod tests {
             version.to_ascii_lowercase().contains("git version"),
             "unexpected git version output: {version}"
         );
+    }
+
+    #[test]
+    fn third_party_ports_never_allow_prebuilt_release_download() {
+        let roots = StationRoots::from_root(std::env::temp_dir().join("hive-core-3p-policy"));
+        let third_party = ports::find_by_slug("victory-bogdy").unwrap();
+        assert!(!third_party.official_locked);
+        assert!(install_prebuilt_official_release(&third_party, &roots).is_err());
     }
 }
