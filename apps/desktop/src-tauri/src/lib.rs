@@ -2,9 +2,44 @@ mod commands;
 
 use hive_core::{migration, paths::StationRoots};
 
+fn ensure_writable_webview2_dir(roots: Option<&StationRoots>) {
+    if std::env::var_os("WEBVIEW2_USER_DATA_FOLDER").is_some() {
+        return;
+    }
+
+    let can_write = |dir: &std::path::Path| -> bool {
+        if std::fs::create_dir_all(dir).is_err() {
+            return false;
+        }
+        let probe = dir.join(".hive_write_probe");
+        let ok = std::fs::write(&probe, b"ok").is_ok();
+        let _ = std::fs::remove_file(&probe);
+        ok
+    };
+
+    let preferred = roots.map(|r| r.root.join("webview"));
+    let chosen = match preferred {
+        Some(dir) if can_write(&dir) => Some(dir),
+        _ => {
+            let fallback =
+                std::env::temp_dir().join(format!("HiVE-Station-WebView2-{}", std::process::id()));
+            can_write(&fallback).then_some(fallback)
+        }
+    };
+
+    if let Some(dir) = chosen {
+        // Safe: runs strictly single-threaded at process startup before Tauri/WebView2 spawns.
+        unsafe {
+            std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", dir);
+        }
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    if let Some(roots) = StationRoots::from_environment() {
+    let roots = StationRoots::from_environment();
+    ensure_writable_webview2_dir(roots.as_ref());
+    if let Some(roots) = roots {
         let _ = roots.ensure_layout();
         if let Some(local_app_data) = std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from)
         {
@@ -50,6 +85,7 @@ pub fn run() {
             commands::install_official_sdk,
             commands::query_nv_profile,
             commands::apply_nv_profile,
+            commands::remove_nv_profile,
             commands::inspect_portable_toolchain,
             commands::install_portable_mingit,
             commands::install_portable_rust,

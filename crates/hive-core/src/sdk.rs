@@ -832,10 +832,8 @@ fn fetch_streamline_release_zip(temp_dir: &Path, log: &mut Vec<String>) -> Resul
     let (asset_name, download_url) = pick_streamline_x64_asset(&doc)
         .ok_or_else(|| "Nenhum pacote ZIP x64 encontrado na última release do Streamline.".to_string())?;
     log.push(format!("[STREAMLINE] Baixando {asset_name}..."));
-    let zip_bytes = winhttp_download_https(&download_url, 256 * 1024 * 1024, None)?;
     let zip_path = temp_dir.join(sanitize_asset_filename(&asset_name));
-    fs::write(&zip_path, &zip_bytes)
-        .map_err(|e| format!("Falha ao gravar pacote Streamline temporário: {e}"))?;
+    winhttp_download_https_to_file(&download_url, &zip_path, 640 * 1024 * 1024, None)?;
     Ok(zip_path)
 }
 
@@ -1226,6 +1224,255 @@ pub(crate) fn winhttp_download_https(
         }
         Ok(buf)
     }
+}
+
+#[cfg(windows)]
+pub(crate) fn winhttp_download_https_to_file(
+    url: &str,
+    dest_path: &Path,
+    max_bytes: usize,
+    accept_header: Option<&str>,
+) -> Result<u64, String> {
+    use std::ffi::c_void;
+    use std::io::Write;
+    use std::ptr::{null, null_mut};
+
+    const WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY: u32 = 4;
+    const INTERNET_DEFAULT_HTTPS_PORT: u16 = 443;
+    const WINHTTP_FLAG_SECURE: u32 = 0x0080_0000;
+    const WINHTTP_OPTION_REDIRECT_POLICY: u32 = 88;
+    const WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP: u32 = 1;
+    const WINHTTP_QUERY_STATUS_CODE: u32 = 19;
+    const WINHTTP_QUERY_FLAG_NUMBER: u32 = 0x2000_0000;
+
+    #[link(name = "winhttp")]
+    unsafe extern "system" {
+        fn WinHttpOpen(
+            agent: *const u16,
+            access_type: u32,
+            proxy: *const u16,
+            bypass: *const u16,
+            flags: u32,
+        ) -> *mut c_void;
+        fn WinHttpSetTimeouts(
+            handle: *mut c_void,
+            resolve: i32,
+            connect: i32,
+            send: i32,
+            receive: i32,
+        ) -> i32;
+        fn WinHttpSetOption(
+            handle: *mut c_void,
+            option: u32,
+            buffer: *const c_void,
+            buffer_len: u32,
+        ) -> i32;
+        fn WinHttpConnect(
+            session: *mut c_void,
+            server: *const u16,
+            port: u16,
+            reserved: u32,
+        ) -> *mut c_void;
+        fn WinHttpOpenRequest(
+            connect: *mut c_void,
+            verb: *const u16,
+            object_name: *const u16,
+            version: *const u16,
+            referrer: *const u16,
+            accept_types: *const *const u16,
+            flags: u32,
+        ) -> *mut c_void;
+        fn WinHttpSendRequest(
+            request: *mut c_void,
+            headers: *const u16,
+            headers_len: u32,
+            optional: *mut c_void,
+            optional_len: u32,
+            total_len: u32,
+            context: usize,
+        ) -> i32;
+        fn WinHttpReceiveResponse(request: *mut c_void, reserved: *mut c_void) -> i32;
+        fn WinHttpQueryHeaders(
+            request: *mut c_void,
+            info_level: u32,
+            name: *const u16,
+            buffer: *mut c_void,
+            buffer_len: *mut u32,
+            index: *mut u32,
+        ) -> i32;
+        fn WinHttpReadData(
+            request: *mut c_void,
+            buffer: *mut c_void,
+            to_read: u32,
+            read: *mut u32,
+        ) -> i32;
+        fn WinHttpCloseHandle(handle: *mut c_void) -> i32;
+    }
+
+    struct Handle(*mut c_void);
+    impl Drop for Handle {
+        fn drop(&mut self) {
+            if !self.0.is_null() {
+                unsafe {
+                    WinHttpCloseHandle(self.0);
+                }
+            }
+        }
+    }
+
+    let stripped = url
+        .trim()
+        .strip_prefix("https://")
+        .ok_or_else(|| "URL deve usar HTTPS.".to_string())?;
+    let (host, path) = match stripped.find('/') {
+        Some(idx) => (&stripped[..idx], &stripped[idx..]),
+        None => (stripped, "/"),
+    };
+    if host.is_empty() || host.contains(['\r', '\n', ' ']) {
+        return Err("Host HTTPS inválido.".into());
+    }
+
+    let wide = |s: &str| -> Vec<u16> { s.encode_utf16().chain(Some(0)).collect() };
+    let agent = wide("HiVE-Station/0.3");
+    let host_w = wide(host);
+    let verb_w = wide("GET");
+    let path_w = wide(path);
+    let headers_w = accept_header.map(|accept| wide(&format!("Accept: {accept}\r\n")));
+
+    if let Some(parent) = dest_path.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|e| format!("Falha ao criar pasta de destino do download: {e}"))?;
+    }
+    let mut file = fs::File::create(dest_path)
+        .map_err(|e| format!("Falha ao criar arquivo temporário de download: {e}"))?;
+
+    unsafe {
+        let session = Handle(WinHttpOpen(
+            agent.as_ptr(),
+            WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+            null(),
+            null(),
+            0,
+        ));
+        if session.0.is_null() {
+            drop(file);
+            let _ = fs::remove_file(dest_path);
+            return Err("WinHttpOpen falhou.".into());
+        }
+        let _ = WinHttpSetTimeouts(session.0, 10_000, 15_000, 20_000, 180_000);
+
+        let connect = Handle(WinHttpConnect(
+            session.0,
+            host_w.as_ptr(),
+            INTERNET_DEFAULT_HTTPS_PORT,
+            0,
+        ));
+        if connect.0.is_null() {
+            drop(file);
+            let _ = fs::remove_file(dest_path);
+            return Err(format!("Falha ao conectar em {host}."));
+        }
+
+        let req = Handle(WinHttpOpenRequest(
+            connect.0,
+            verb_w.as_ptr(),
+            path_w.as_ptr(),
+            null(),
+            null(),
+            null(),
+            WINHTTP_FLAG_SECURE,
+        ));
+        if req.0.is_null() {
+            drop(file);
+            let _ = fs::remove_file(dest_path);
+            return Err("Falha ao abrir requisição HTTPS.".into());
+        }
+
+        let policy = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
+        let _ = WinHttpSetOption(
+            req.0,
+            WINHTTP_OPTION_REDIRECT_POLICY,
+            (&raw const policy).cast(),
+            std::mem::size_of::<u32>() as u32,
+        );
+
+        let (hdr_ptr, hdr_len) = match &headers_w {
+            Some(h) => (h.as_ptr(), h.len().saturating_sub(1) as u32),
+            None => (null(), 0),
+        };
+        if WinHttpSendRequest(req.0, hdr_ptr, hdr_len, null_mut(), 0, 0, 0) == 0
+            || WinHttpReceiveResponse(req.0, null_mut()) == 0
+        {
+            drop(file);
+            let _ = fs::remove_file(dest_path);
+            return Err(format!("Sem resposta HTTPS de {host}."));
+        }
+
+        let mut status_code: u32 = 0;
+        let mut status_len = std::mem::size_of::<u32>() as u32;
+        if WinHttpQueryHeaders(
+            req.0,
+            WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+            null(),
+            (&raw mut status_code).cast(),
+            &raw mut status_len,
+            null_mut(),
+        ) == 0
+            || status_code != 200
+        {
+            drop(file);
+            let _ = fs::remove_file(dest_path);
+            return Err(format!("HTTP {status_code} ao acessar {host}."));
+        }
+
+        let mut total_written: usize = 0;
+        let mut chunk = [0u8; 64 * 1024];
+        loop {
+            let mut read: u32 = 0;
+            if WinHttpReadData(
+                req.0,
+                chunk.as_mut_ptr().cast(),
+                chunk.len() as u32,
+                &raw mut read,
+            ) == 0
+            {
+                drop(file);
+                let _ = fs::remove_file(dest_path);
+                return Err("Erro durante download HTTPS.".into());
+            }
+            if read == 0 {
+                break;
+            }
+            let next_total = total_written.saturating_add(read as usize);
+            if next_total > max_bytes {
+                drop(file);
+                let _ = fs::remove_file(dest_path);
+                return Err("Download excedeu o limite seguro de tamanho.".into());
+            }
+            if let Err(e) = file.write_all(&chunk[..read as usize]) {
+                drop(file);
+                let _ = fs::remove_file(dest_path);
+                return Err(format!("Falha ao gravar download em disco: {e}"));
+            }
+            total_written = next_total;
+        }
+        if let Err(e) = file.flush() {
+            drop(file);
+            let _ = fs::remove_file(dest_path);
+            return Err(format!("Falha ao finalizar arquivo de download: {e}"));
+        }
+        Ok(total_written as u64)
+    }
+}
+
+#[cfg(not(windows))]
+pub(crate) fn winhttp_download_https_to_file(
+    _url: &str,
+    _dest_path: &Path,
+    _max_bytes: usize,
+    _accept_header: Option<&str>,
+) -> Result<u64, String> {
+    Err("Download WinHTTP disponível apenas no Windows.".into())
 }
 
 #[cfg(not(windows))]

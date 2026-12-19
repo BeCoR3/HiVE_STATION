@@ -22,6 +22,7 @@ fn hive_core_itself_has_zero_security_breaches() {
     // so third-party repos still flag both rules.
     const ALLOWED_FIRST_PARTY: &[(&str, &str, usize)] = &[
         ("src/nvprofile.rs", "DRIVER_PROFILE_WRITE", 3),
+        ("src/nvprofile.rs", "ADMIN_ELEVATION", 1),
         ("src/updater.rs", "UNEXPECTED_NETWORK_OR_UPDATE", 1),
     ];
 

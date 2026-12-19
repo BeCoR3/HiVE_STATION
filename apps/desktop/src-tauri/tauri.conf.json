@@ -1,12 +1,12 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "HiVE Station",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "identifier": "dev.syxlabs.hivestation",
   "build": {
     "beforeDevCommand": "npm --prefix ../../ui run dev",
     "devUrl": "http://127.0.0.1:1420",
-    "beforeBuildCommand": "npm --prefix ../../ui run build",
+    "beforeBuildCommand": "npm --prefix ../ui run build",
     "frontendDist": "../../ui/dist"
   },
   "app": {

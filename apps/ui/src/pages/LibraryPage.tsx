@@ -1431,9 +1431,156 @@ export function LibraryPage({
                   </div>
                 )}
 
-                {/* TAB 3: OFFICIAL SDKs (with Transparency Modal) + PERFORMANCE DIAGNOSTICS + TOOLCHAIN */}
+                {/* TAB 3: NVIDIA DRIVER PROFILE + OFFICIAL SDKs + PERFORMANCE DIAGNOSTICS + TOOLCHAIN */}
                 {activeTab === 'sdks' && (
                   <div className="space-y-4">
+                    {/* NVIDIA Driver Profile (NVAPI DRS 0x001ABC0F) — top of tab for visibility */}
+                    <div className="hive-panel rounded-2xl p-5 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-center gap-2">
+                          <Zap className="h-4 w-4 text-[#B4F43A]" />
+                          <div>
+                            <h2 className="text-sm font-bold text-white">
+                              {lang === 'pt-BR'
+                                ? 'Perfil de Driver NVIDIA (Shader Heap 0x001ABC0F)'
+                                : 'NVIDIA Driver Profile (Shader Heap 0x001ABC0F)'}
+                            </h2>
+                            <p className="text-[11px] text-slate-400">
+                              {nvStatus?.message ||
+                                (lang === 'pt-BR'
+                                  ? 'Configura o limite de heap de shaders para bogdy.exe e larp.exe via NVAPI (pede UAC pontual se necessário).'
+                                  : 'Configures the shader heap limit for bogdy.exe and larp.exe via NVAPI (one-time UAC prompt if needed).')}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <select
+                            value={nvHeapMb}
+                            onChange={(e) => setNvHeapMb(Number(e.target.value))}
+                            className="rounded-full border border-white/15 bg-slate-950 px-3 py-1.5 text-xs font-bold text-slate-100"
+                          >
+                            {[512, 1024, 1536, 2048, 3072, 4096].map((mb) => (
+                              <option key={mb} value={mb}>
+                                {mb} MB
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            disabled={busyAction !== null}
+                            onClick={() =>
+                              runAction('nv-query', async () => {
+                                const st = await stationApi.queryNvProfile();
+                                setNvStatus(st);
+                              })
+                            }
+                            className="rounded-full border border-white/15 bg-white/8 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-white/15"
+                          >
+                            {lang === 'pt-BR' ? 'Consultar' : 'Check'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busyAction !== null}
+                            onClick={() =>
+                              runAction('nv-apply-1024', async () => {
+                                setNvHeapMb(1024);
+                                const res = await stationApi.applyNvProfile(1024);
+                                const st = await stationApi.queryNvProfile();
+                                setNvStatus(st);
+                                if (res.ok) setStatusMessage(res.message);
+                                else setErrorMessage(res.message);
+                              })
+                            }
+                            className="rounded-full border border-amber-400/35 bg-amber-500/15 px-3 py-1.5 text-xs font-bold text-amber-200 hover:bg-amber-500/25 disabled:opacity-45"
+                          >
+                            1024 MB
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busyAction !== null}
+                            onClick={() =>
+                              runAction('nv-apply-2048', async () => {
+                                setNvHeapMb(2048);
+                                const res = await stationApi.applyNvProfile(2048);
+                                const st = await stationApi.queryNvProfile();
+                                setNvStatus(st);
+                                if (res.ok) setStatusMessage(res.message);
+                                else setErrorMessage(res.message);
+                              })
+                            }
+                            className="rounded-full border border-amber-400/35 bg-amber-500/15 px-3 py-1.5 text-xs font-bold text-amber-200 hover:bg-amber-500/25 disabled:opacity-45"
+                          >
+                            2048 MB
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busyAction !== null}
+                            onClick={() =>
+                              runAction('nv-apply', async () => {
+                                const res = await stationApi.applyNvProfile(nvHeapMb);
+                                const st = await stationApi.queryNvProfile();
+                                setNvStatus(st);
+                                if (res.ok) {
+                                  setStatusMessage(res.message);
+                                } else {
+                                  setErrorMessage(res.message);
+                                }
+                              })
+                            }
+                            className="accent-btn rounded-full px-4 py-1.5 text-xs font-bold disabled:opacity-45"
+                          >
+                            {lang === 'pt-BR' ? `Aplicar ${nvHeapMb} MB` : `Apply ${nvHeapMb} MB`}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busyAction !== null}
+                            onClick={() =>
+                              runAction('nv-remove', async () => {
+                                const res = await stationApi.removeNvProfile();
+                                const st = await stationApi.queryNvProfile();
+                                setNvStatus(st);
+                                if (res.ok) setStatusMessage(res.message);
+                                else setErrorMessage(res.message);
+                              })
+                            }
+                            className="rounded-full border border-red-400/35 bg-red-500/12 px-3 py-1.5 text-xs font-semibold text-red-200 hover:bg-red-500/25 disabled:opacity-45"
+                          >
+                            {lang === 'pt-BR' ? 'Remover perfil' : 'Remove profile'}
+                          </button>
+                        </div>
+                      </div>
+
+                      {nvStatus && nvStatus.targets.length > 0 && (
+                        <div className="grid gap-2 sm:grid-cols-2">
+                          {nvStatus.targets.map((tgt) => (
+                            <div
+                              key={tgt.exeName}
+                              className="flex items-center justify-between rounded-xl border border-white/10 bg-black/30 px-3.5 py-2.5 text-xs"
+                            >
+                              <div>
+                                <div className="font-mono font-bold text-slate-100">
+                                  {tgt.exeName}
+                                </div>
+                                <div className="text-[10px] text-slate-400">
+                                  {tgt.profileName || '—'}
+                                </div>
+                              </div>
+                              <span
+                                className={`rounded-full px-2.5 py-0.5 font-mono text-[10px] font-bold ${
+                                  tgt.profileFound && tgt.shaderHeapMb
+                                    ? 'bg-emerald-500/20 text-emerald-300'
+                                    : 'bg-white/10 text-slate-300'
+                                }`}
+                              >
+                                {tgt.shaderHeapMb != null ? `${tgt.shaderHeapMb} MB` : 'Padrão'}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
                     <div className="hive-panel rounded-2xl p-5 space-y-4">
                       <div className="flex items-center gap-2">
                         <Cpu className="h-4 w-4 text-sky-400" />
@@ -1522,103 +1669,6 @@ export function LibraryPage({
                           );
                         })}
                       </div>
-                    </div>
-
-                    {/* NVIDIA Driver Profile (NVAPI DRS 0x001ABC0F) */}
-                    <div className="hive-panel rounded-2xl p-5 space-y-3">
-                      <div className="flex flex-wrap items-center justify-between gap-3">
-                        <div className="flex items-center gap-2">
-                          <Zap className="h-4 w-4 text-[#B4F43A]" />
-                          <div>
-                            <h2 className="text-sm font-bold text-white">
-                              {lang === 'pt-BR'
-                                ? 'Perfil de Driver NVIDIA (Shader Heap 0x001ABC0F)'
-                                : 'NVIDIA Driver Profile (Shader Heap 0x001ABC0F)'}
-                            </h2>
-                            <p className="text-[11px] text-slate-400">
-                              {nvStatus?.message ||
-                                (lang === 'pt-BR'
-                                  ? 'Configura o limite de heap de shaders para bogdy.exe e larp.exe via NVAPI.'
-                                  : 'Configures the shader heap limit for bogdy.exe and larp.exe via NVAPI.')}
-                            </p>
-                          </div>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-2">
-                          <select
-                            value={nvHeapMb}
-                            onChange={(e) => setNvHeapMb(Number(e.target.value))}
-                            className="rounded-full border border-white/15 bg-slate-950 px-3 py-1.5 text-xs font-bold text-slate-100"
-                          >
-                            {[512, 1024, 2048, 4096].map((mb) => (
-                              <option key={mb} value={mb}>
-                                {mb} MB
-                              </option>
-                            ))}
-                          </select>
-                          <button
-                            type="button"
-                            disabled={busyAction !== null}
-                            onClick={() =>
-                              runAction('nv-query', async () => {
-                                const st = await stationApi.queryNvProfile();
-                                setNvStatus(st);
-                              })
-                            }
-                            className="rounded-full border border-white/15 bg-white/8 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-white/15"
-                          >
-                            {lang === 'pt-BR' ? 'Consultar' : 'Check'}
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busyAction !== null}
-                            onClick={() =>
-                              runAction('nv-apply', async () => {
-                                const res = await stationApi.applyNvProfile(nvHeapMb);
-                                const st = await stationApi.queryNvProfile();
-                                setNvStatus(st);
-                                if (res.ok) {
-                                  setStatusMessage(res.message);
-                                } else {
-                                  setErrorMessage(res.message);
-                                }
-                              })
-                            }
-                            className="accent-btn rounded-full px-4 py-1.5 text-xs font-bold disabled:opacity-45"
-                          >
-                            {lang === 'pt-BR' ? 'Aplicar perfil' : 'Apply profile'}
-                          </button>
-                        </div>
-                      </div>
-
-                      {nvStatus && nvStatus.targets.length > 0 && (
-                        <div className="grid gap-2 sm:grid-cols-2">
-                          {nvStatus.targets.map((tgt) => (
-                            <div
-                              key={tgt.exeName}
-                              className="flex items-center justify-between rounded-xl border border-white/10 bg-black/30 px-3.5 py-2.5 text-xs"
-                            >
-                              <div>
-                                <div className="font-mono font-bold text-slate-100">
-                                  {tgt.exeName}
-                                </div>
-                                <div className="text-[10px] text-slate-400">
-                                  {tgt.profileName || '—'}
-                                </div>
-                              </div>
-                              <span
-                                className={`rounded-full px-2.5 py-0.5 font-mono text-[10px] font-bold ${
-                                  tgt.profileFound && tgt.shaderHeapMb
-                                    ? 'bg-emerald-500/20 text-emerald-300'
-                                    : 'bg-white/10 text-slate-300'
-                                }`}
-                              >
-                                {tgt.shaderHeapMb != null ? `${tgt.shaderHeapMb} MB` : 'Padrão'}
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      )}
                     </div>
 
                     {/* Live Performance Diagnostics & Toolchain */}

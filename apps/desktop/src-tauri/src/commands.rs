@@ -510,8 +510,18 @@ pub fn query_nv_profile() -> NvProfileStatus {
 }
 
 #[tauri::command]
-pub fn apply_nv_profile(megabytes: Option<u32>) -> NvProfileApplyResult {
-    nvprofile::apply_profile(megabytes.unwrap_or(1024))
+pub async fn apply_nv_profile(megabytes: Option<u32>) -> Result<NvProfileApplyResult, String> {
+    let mb = megabytes.unwrap_or(1024);
+    tauri::async_runtime::spawn_blocking(move || nvprofile::apply_profile_with_uac(mb))
+        .await
+        .map_err(|err| format!("Task join failed: {err}"))
+}
+
+#[tauri::command]
+pub async fn remove_nv_profile() -> Result<NvProfileApplyResult, String> {
+    tauri::async_runtime::spawn_blocking(nvprofile::remove_all_profiles_with_uac)
+        .await
+        .map_err(|err| format!("Task join failed: {err}"))
 }
 
 #[tauri::command]

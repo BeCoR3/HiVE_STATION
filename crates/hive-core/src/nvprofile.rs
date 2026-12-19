@@ -101,6 +101,75 @@ pub fn remove_profile(exe_name: &str) -> NvProfileApplyResult {
     }
 }
 
+/// Removes custom NVIDIA DRS profiles for both `bogdy.exe` and `larp.exe` in one call.
+pub fn remove_all_profiles() -> NvProfileApplyResult {
+    let mut removed = Vec::new();
+    for exe in TARGET_EXES {
+        let res = remove_profile(exe);
+        if !res.ok {
+            return NvProfileApplyResult {
+                applied_targets: removed,
+                ..res
+            };
+        }
+        if !res.applied_targets.is_empty() {
+            removed.extend(res.applied_targets);
+        }
+    }
+    let message = if removed.is_empty() {
+        "Nenhum perfil customizado encontrado para bogdy.exe ou larp.exe (driver já está no padrão)."
+            .to_string()
+    } else {
+        format!(
+            "Perfis NVIDIA removidos com sucesso ({}). Driver voltou ao padrão.",
+            removed.join(", ")
+        )
+    };
+    NvProfileApplyResult {
+        ok: true,
+        nvidia_available: true,
+        shader_heap_mb: 0,
+        applied_targets: removed,
+        needs_admin: false,
+        message,
+    }
+}
+
+/// Tries applying Shader Heap (`0x001ABC0F`) directly; if the NVIDIA driver requires elevation
+/// (`-137`, `-170`, or `-1`), launches a headless UAC-elevated helper of this same executable
+/// (`--apply-nvprofile <MB> --result <tmp_json>`).
+pub fn apply_profile_with_uac(megabytes: u32) -> NvProfileApplyResult {
+    let direct = apply_profile(megabytes);
+    if direct.ok || !direct.needs_admin {
+        return direct;
+    }
+    #[cfg(windows)]
+    {
+        imp::run_elevated_nvprofile_helper(&format!("--apply-nvprofile {megabytes}"), megabytes)
+    }
+    #[cfg(not(windows))]
+    {
+        direct
+    }
+}
+
+/// Tries removing custom profiles for both `bogdy.exe` and `larp.exe`; if elevation is required,
+/// launches a headless UAC-elevated helper of this same executable (`--remove-nvprofile`).
+pub fn remove_all_profiles_with_uac() -> NvProfileApplyResult {
+    let direct = remove_all_profiles();
+    if direct.ok || !direct.needs_admin {
+        return direct;
+    }
+    #[cfg(windows)]
+    {
+        imp::run_elevated_nvprofile_helper("--remove-nvprofile", 0)
+    }
+    #[cfg(not(windows))]
+    {
+        direct
+    }
+}
+
 fn query_targets_status(targets: &[&str]) -> NvProfileStatus {
     #[cfg(windows)]
     {
@@ -160,6 +229,7 @@ mod imp {
     const LOAD_LIBRARY_SEARCH_SYSTEM32: u32 = 0x0000_0800;
 
     const NVAPI_OK: i32 = 0;
+    const NVAPI_INVALID_USER_PRIVILEGE: i32 = -137;
     const NVAPI_SETTING_NOT_FOUND: i32 = -160;
     const NVAPI_EXECUTABLE_NOT_FOUND: i32 = -166;
     const NVAPI_ACCESS_DENIED: i32 = -170;
@@ -400,17 +470,170 @@ mod imp {
     }
 
     fn format_write_error(call: &str, rc: i32) -> (bool, String) {
-        if rc == NVAPI_ACCESS_DENIED || rc == NVAPI_ERROR {
+        if rc == NVAPI_INVALID_USER_PRIVILEGE || rc == NVAPI_ACCESS_DENIED || rc == NVAPI_ERROR {
             (
                 true,
                 format!(
-                    "Permissão negada ao gravar no driver NVIDIA ({call}, código {rc}). \
-                     Abra o HiVE Station uma vez como Administrador apenas para gravar o perfil 0x001ABC0F, \
-                     e depois volte a abrir normalmente."
+                    "Permissão de Administrador necessária para gravar no driver NVIDIA ({call}, código {rc}). \
+                     O HiVE Station solicitará elevação pontual (UAC) apenas para gravar o perfil 0x001ABC0F."
                 ),
             )
         } else {
             (false, format!("Falha em {call} (código {rc})."))
+        }
+    }
+
+    pub fn run_elevated_nvprofile_helper(
+        mode_arg: &str,
+        shader_heap_mb: u32,
+    ) -> NvProfileApplyResult {
+        use std::ffi::c_void;
+        use std::fs;
+        use std::ptr::{null, null_mut};
+
+        const SEE_MASK_NOCLOSEPROCESS: u32 = 0x0000_0040;
+        const SW_HIDE: i32 = 0;
+        const ERROR_CANCELLED: u32 = 1223;
+        const WAIT_TIMEOUT: u32 = 0x0000_0102;
+
+        #[repr(C)]
+        struct ShellExecuteInfoW {
+            cb_size: u32,
+            f_mask: u32,
+            hwnd: *mut c_void,
+            lp_verb: *const u16,
+            lp_file: *const u16,
+            lp_parameters: *const u16,
+            lp_directory: *const u16,
+            n_show: i32,
+            h_inst_app: *mut c_void,
+            lp_id_list: *mut c_void,
+            lp_class: *const u16,
+            hkey_class: *mut c_void,
+            dw_hot_key: u32,
+            h_icon_or_monitor: *mut c_void,
+            h_process: *mut c_void,
+        }
+
+        #[link(name = "shell32")]
+        unsafe extern "system" {
+            fn ShellExecuteExW(exec_info: *mut ShellExecuteInfoW) -> i32;
+        }
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn WaitForSingleObject(handle: *mut c_void, ms: u32) -> u32;
+            fn CloseHandle(handle: *mut c_void) -> i32;
+            fn GetLastError() -> u32;
+        }
+
+        let current_exe = match std::env::current_exe() {
+            Ok(p) => p,
+            Err(e) => {
+                return NvProfileApplyResult {
+                    ok: false,
+                    nvidia_available: true,
+                    shader_heap_mb,
+                    applied_targets: Vec::new(),
+                    needs_admin: true,
+                    message: format!("Não foi possível localizar o executável atual para elevação UAC: {e}"),
+                };
+            }
+        };
+
+        let result_path = std::env::temp_dir().join(format!(
+            "hive-nvprofile-{}-{}.json",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis())
+                .unwrap_or(0)
+        ));
+
+        let wide = |s: &str| -> Vec<u16> { s.encode_utf16().chain(Some(0)).collect() };
+        let verb_w = wide("runas");
+        let file_w = wide(&current_exe.to_string_lossy());
+        let params_str = format!("{mode_arg} --result \"{}\"", result_path.to_string_lossy());
+        let params_w = wide(&params_str);
+
+        let mut info = ShellExecuteInfoW {
+            cb_size: std::mem::size_of::<ShellExecuteInfoW>() as u32,
+            f_mask: SEE_MASK_NOCLOSEPROCESS,
+            hwnd: null_mut(),
+            lp_verb: verb_w.as_ptr(),
+            lp_file: file_w.as_ptr(),
+            lp_parameters: params_w.as_ptr(),
+            lp_directory: null(),
+            n_show: SW_HIDE,
+            h_inst_app: null_mut(),
+            lp_id_list: null_mut(),
+            lp_class: null(),
+            hkey_class: null_mut(),
+            dw_hot_key: 0,
+            h_icon_or_monitor: null_mut(),
+            h_process: null_mut(),
+        };
+
+        let ok = unsafe { ShellExecuteExW(&mut info) };
+        if ok == 0 {
+            let err = unsafe { GetLastError() };
+            let _ = fs::remove_file(&result_path);
+            let msg = if err == ERROR_CANCELLED {
+                "Autorização de Administrador (UAC) cancelada pelo usuário.".to_string()
+            } else {
+                format!("Não foi possível abrir o assistente elevado para gravar o perfil NVIDIA (erro Win32 {err}).")
+            };
+            return NvProfileApplyResult {
+                ok: false,
+                nvidia_available: true,
+                shader_heap_mb,
+                applied_targets: Vec::new(),
+                needs_admin: true,
+                message: msg,
+            };
+        }
+
+        if !info.h_process.is_null() {
+            let wait_rc = unsafe { WaitForSingleObject(info.h_process, 30_000) };
+            unsafe {
+                CloseHandle(info.h_process);
+            }
+            if wait_rc == WAIT_TIMEOUT {
+                let _ = fs::remove_file(&result_path);
+                return NvProfileApplyResult {
+                    ok: false,
+                    nvidia_available: true,
+                    shader_heap_mb,
+                    applied_targets: Vec::new(),
+                    needs_admin: true,
+                    message: "Tempo esgotado aguardando o assistente elevado de perfil NVIDIA."
+                        .into(),
+                };
+            }
+        }
+
+        let content = fs::read_to_string(&result_path);
+        let _ = fs::remove_file(&result_path);
+        match content {
+            Ok(json) => serde_json::from_str::<NvProfileApplyResult>(&json).unwrap_or_else(|e| {
+                NvProfileApplyResult {
+                    ok: false,
+                    nvidia_available: true,
+                    shader_heap_mb,
+                    applied_targets: Vec::new(),
+                    needs_admin: true,
+                    message: format!("Resposta inválida do assistente elevado NVIDIA: {e}"),
+                }
+            }),
+            Err(_) => NvProfileApplyResult {
+                ok: false,
+                nvidia_available: true,
+                shader_heap_mb,
+                applied_targets: Vec::new(),
+                needs_admin: true,
+                message:
+                    "O assistente elevado terminou sem gravar resposta. Verifique se o driver NVIDIA está ativo."
+                        .into(),
+            },
         }
     }
 

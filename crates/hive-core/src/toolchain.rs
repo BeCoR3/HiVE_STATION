@@ -26,6 +26,10 @@ pub const GIT_FOR_WINDOWS_API_URL: &str =
 pub const OFFICIAL_RUSTUP_INIT_URL: &str =
     "https://static.rust-lang.org/rustup/dist/x86_64-pc-windows-msvc/rustup-init.exe";
 
+/// Official SHA-256 checksum URL for `rustup-init.exe` (`x86_64-pc-windows-msvc`).
+pub const OFFICIAL_RUSTUP_SHA256_URL: &str =
+    "https://static.rust-lang.org/rustup/dist/x86_64-pc-windows-msvc/rustup-init.exe.sha256";
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ToolchainStatus {
@@ -318,9 +322,21 @@ pub fn install_portable_mingit_into(roots: &StationRoots) -> Result<ToolchainIns
     })
 }
 
-/// Downloads official `rustup-init.exe` from `static.rust-lang.org`, verifies its Win32
-/// Authenticode signature (fail closed if invalid), and runs it silently (`CREATE_NO_WINDOW`)
-/// into `%LOCALAPPDATA%\HiVE Station\tools\{cargo,rustup}` (zero Admin, zero PATH changes).
+/// Parses the official `rustup-init.exe.sha256` payload (`<64-hex>` or `<64-hex>  rustup-init.exe`).
+pub fn parse_rustup_sha256(content: &str) -> Option<String> {
+    let token = content.split_whitespace().next()?;
+    if token.len() == 64 && token.chars().all(|c| c.is_ascii_hexdigit()) {
+        Some(token.to_ascii_lowercase())
+    } else {
+        None
+    }
+}
+
+/// Downloads official `rustup-init.exe` from `static.rust-lang.org`, verifies its official
+/// SHA-256 checksum (fail closed if missing or mismatched), checks Authenticode (rejecting
+/// tampered/invalid/revoked signatures while permitting `NotSigned` official rustup builds),
+/// and runs it silently (`CREATE_NO_WINDOW`) into `%LOCALAPPDATA%\HiVE Station\tools\{cargo,rustup}`
+/// (zero Admin, zero PATH changes).
 pub fn install_portable_rust() -> Result<ToolchainInstallResult, String> {
     let roots = StationRoots::from_environment()
         .ok_or_else(|| "LOCALAPPDATA não está definido neste ambiente Windows.".to_string())?;
@@ -329,8 +345,18 @@ pub fn install_portable_rust() -> Result<ToolchainInstallResult, String> {
 
 pub fn install_portable_rust_into(roots: &StationRoots) -> Result<ToolchainInstallResult, String> {
     let mut log = vec![format!(
-        "[RUST] Baixando rustup-init.exe oficial de {OFFICIAL_RUSTUP_INIT_URL}..."
+        "[RUST] Consultando SHA-256 oficial em {OFFICIAL_RUSTUP_SHA256_URL}..."
     )];
+
+    let sha_bytes = winhttp_download_https(OFFICIAL_RUSTUP_SHA256_URL, 64 * 1024, None)?;
+    let sha_text = String::from_utf8_lossy(&sha_bytes);
+    let expected_sha = parse_rustup_sha256(&sha_text).ok_or_else(|| {
+        "BLOQUEADO: SHA-256 oficial de rustup-init.exe ausente ou inválido.".to_string()
+    })?;
+    log.push(format!("[RUST] SHA-256 esperado: {expected_sha}"));
+    log.push(format!(
+        "[RUST] Baixando rustup-init.exe oficial de {OFFICIAL_RUSTUP_INIT_URL}..."
+    ));
 
     let temp = TempDirGuard::new("hive-rustup")?;
     let installer = temp.path.join("rustup-init.exe");
@@ -341,17 +367,35 @@ pub fn install_portable_rust_into(roots: &StationRoots) -> Result<ToolchainInsta
 
     let sha256 = security::sha256_file(&installer)
         .map_err(|e| format!("Falha ao calcular SHA-256 de rustup-init.exe: {e}"))?;
+    if !sha256.eq_ignore_ascii_case(&expected_sha) {
+        let _ = fs::remove_file(&installer);
+        return Err(format!(
+            "BLOQUEADO: SHA-256 de rustup-init.exe não confere (esperado {expected_sha}, obtido {sha256})."
+        ));
+    }
+
     let auth = security::verify_authenticode(&installer);
     log.push(format!(
         "[AUTHENTICODE] rustup-init.exe -> {:?} ({})",
         auth.status, auth.signer
     ));
-    if !auth.valid {
-        let _ = fs::remove_file(&installer);
-        return Err(format!(
-            "BLOQUEADO: assinatura Authenticode de rustup-init.exe inválida ({:?}, {}).",
-            auth.status, auth.signer
-        ));
+    match auth.status {
+        security::SignatureStatus::Valid => {
+            log.push("[RUST] SHA-256 e assinatura Authenticode verificados com sucesso.".into());
+        }
+        security::SignatureStatus::NotSigned => {
+            log.push(
+                "[RUST] SHA-256 oficial verificado com sucesso (binário rustup oficial não usa Authenticode)."
+                    .into(),
+            );
+        }
+        status => {
+            let _ = fs::remove_file(&installer);
+            return Err(format!(
+                "BLOQUEADO: assinatura Authenticode de rustup-init.exe inválida/adulterada ({status:?}, {}).",
+                auth.signer
+            ));
+        }
     }
 
     let cargo_home = portable_cargo_home(roots);
@@ -703,6 +747,23 @@ Git-2.47.1-64-bit.exe | 11111111111111111111111111111111111111111111111111111111
             parsed,
             "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
         );
+    }
+
+    #[test]
+    fn parses_rustup_sha256_formats() {
+        let bare = "0dc87b5146cae6cc2f7dd73ba0c44d5937cdbb50b3937d6a5bb3b9a8f303876b\n";
+        assert_eq!(
+            parse_rustup_sha256(bare).as_deref(),
+            Some("0dc87b5146cae6cc2f7dd73ba0c44d5937cdbb50b3937d6a5bb3b9a8f303876b")
+        );
+        let with_name =
+            "0DC87B5146CAE6CC2F7DD73BA0C44D5937CDBB50B3937D6A5BB3B9A8F303876B  rustup-init.exe\n";
+        assert_eq!(
+            parse_rustup_sha256(with_name).as_deref(),
+            Some("0dc87b5146cae6cc2f7dd73ba0c44d5937cdbb50b3937d6a5bb3b9a8f303876b")
+        );
+        assert!(parse_rustup_sha256("invalid").is_none());
+        assert!(parse_rustup_sha256("").is_none());
     }
 
     #[test]

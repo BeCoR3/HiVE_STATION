@@ -64,6 +64,7 @@ export function FirstRunWizard({
 
   const [rig, setRig] = useState<HardwareRig | null>(null);
   const [toolchain, setToolchain] = useState<PortableToolchainStatus | null>(null);
+  const [nvHeapMb, setNvHeapMb] = useState<number>(1024);
   const [tasks, setTasks] = useState<SetupTask[]>([]);
   const [installing, setInstalling] = useState(false);
   const [installLog, setInstallLog] = useState<string[]>([]);
@@ -140,8 +141,8 @@ export function FirstRunWizard({
             id: 'nv-profile',
             labelPt: 'Perfil de Driver NVIDIA (0x001ABC0F)',
             labelEn: 'NVIDIA Driver Profile (0x001ABC0F)',
-            descPt: 'Aplica Shader Heap 1024 MB para bogdy.exe e larp.exe via NVAPI.',
-            descEn: 'Applies 1024 MB Shader Heap for bogdy.exe and larp.exe via NVAPI.',
+            descPt: 'Escolha o tamanho do Shader Heap para bogdy.exe e larp.exe via NVAPI (pede UAC pontual se necessário).',
+            descEn: 'Pick the Shader Heap size for bogdy.exe and larp.exe via NVAPI (prompts one-time UAC if needed).',
             enabled: isNvidia,
             status: 'pending',
           },
@@ -287,7 +288,7 @@ export function FirstRunWizard({
             ),
           );
         } else if (task.id === 'nv-profile') {
-          const res = await stationApi.applyNvProfile(1024);
+          const res = await stationApi.applyNvProfile(nvHeapMb);
           setInstallLog((prev) => [...prev, res.message]);
           setTasks((prev) =>
             prev.map((item) =>
@@ -683,7 +684,22 @@ export function FirstRunWizard({
                       </div>
                     </div>
 
-                    <div className="shrink-0">
+                    <div className="flex shrink-0 items-center gap-2">
+                      {task.id === 'nv-profile' && (
+                        <select
+                          value={nvHeapMb}
+                          disabled={installing || task.status === 'done'}
+                          onClick={(e) => e.stopPropagation()}
+                          onChange={(e) => setNvHeapMb(Number(e.target.value))}
+                          className="rounded-full border border-white/20 bg-slate-950 px-2.5 py-1 text-[11px] font-bold text-slate-100"
+                        >
+                          {[512, 1024, 1536, 2048, 3072, 4096].map((mb) => (
+                            <option key={mb} value={mb}>
+                              {mb} MB{mb === 1024 ? (pt ? ' (Padrão)' : ' (Default)') : ''}
+                            </option>
+                          ))}
+                        </select>
+                      )}
                       {task.status === 'running' && (
                         <Loader2 className="h-4 w-4 animate-spin text-amber-300" />
                       )}

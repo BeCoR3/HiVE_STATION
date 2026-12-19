@@ -441,6 +441,11 @@ export const stationApi = {
     return invoke<NvProfileApplyResult>('apply_nv_profile', { megabytes });
   },
 
+  async removeNvProfile(): Promise<NvProfileApplyResult> {
+    requireDesktop();
+    return invoke<NvProfileApplyResult>('remove_nv_profile');
+  },
+
   async inspectPortableToolchain(): Promise<PortableToolchainStatus> {
     if (!isTauriDesktop()) {
       return {
