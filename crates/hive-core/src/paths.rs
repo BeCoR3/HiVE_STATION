@@ -119,6 +119,26 @@ impl StationRoots {
         self.root.join("logs")
     }
 
+    pub fn mp(&self) -> PathBuf {
+        self.root.join("mp")
+    }
+
+    pub fn mp_americasm_dir(&self) -> PathBuf {
+        self.mp().join("americasm")
+    }
+
+    pub fn mp_americasm_dll(&self) -> PathBuf {
+        self.mp_americasm_dir().join("americasm.dll")
+    }
+
+    pub fn mp_settings_file(&self) -> PathBuf {
+        self.config().join("multiplayer.json")
+    }
+
+    pub fn mp_servers_cache_file(&self) -> PathBuf {
+        self.config().join("mp-servers-cache.json")
+    }
+
     pub fn port_install(&self, slug: &str) -> Option<PathBuf> {
         Some(self.ports().join(sanitize_slug(slug)?))
     }
@@ -148,6 +168,7 @@ impl StationRoots {
             self.saves_backups(),
             self.quarantine(),
             self.logs(),
+            self.mp_americasm_dir(),
         ];
         for dir in dirs {
             if path_has_link_component(&dir)? {
@@ -182,6 +203,7 @@ impl StationRoots {
             self.saves_backups(),
             self.quarantine(),
             self.logs(),
+            self.mp_americasm_dir(),
         ];
         let norm_candidate = normalize_for_compare(candidate);
         protected

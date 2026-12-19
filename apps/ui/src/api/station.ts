@@ -13,6 +13,11 @@ import type {
   LaunchResult,
   MigrationReport,
   ModScanReport,
+  MpClientStatus,
+  MpPingResult,
+  MpServerListSnapshot,
+  MpSettings,
+  MultiplayerState,
   RunnerOutput,
   SaveBackupEntry,
   ScanReport,
@@ -232,6 +237,68 @@ export const stationApi = {
   async runInstallAndMigration(): Promise<MigrationReport> {
     requireDesktop();
     return invoke<MigrationReport>('run_install_and_migration');
+  },
+
+  async getMultiplayerState(): Promise<MultiplayerState> {
+    if (!isTauriDesktop()) {
+      return {
+        settings: {
+          nickname: 'Player',
+          preferredHostSlug: 'hivequeen-victory',
+          masterlistUrl: 'https://americasm.tech',
+          favorites: [],
+          allowDiscordIdentity: false,
+          allowSteamIdentity: false,
+        },
+        clientStatus: {
+          installed: false,
+          dllPath: '%LOCALAPPDATA%\\HiVE Station\\mp\\americasm\\americasm.dll',
+          sha256: null,
+          pinnedSha256: null,
+          verified: false,
+          localSourceDir: null,
+          bogdyReady: false,
+          cnfReady: false,
+        },
+        cachedServers: null,
+      };
+    }
+    return invoke<MultiplayerState>('get_multiplayer_state');
+  },
+
+  async saveMultiplayerSettings(settings: MpSettings): Promise<MpSettings> {
+    if (!isTauriDesktop()) return settings;
+    return invoke<MpSettings>('save_multiplayer_settings', { settings });
+  },
+
+  async refreshMultiplayerServers(masterlistUrl?: string): Promise<MpServerListSnapshot> {
+    requireDesktop();
+    return invoke<MpServerListSnapshot>('refresh_multiplayer_servers', {
+      masterlistUrl: masterlistUrl ?? null,
+    });
+  },
+
+  async pingMultiplayerServer(endpoint: string): Promise<MpPingResult> {
+    requireDesktop();
+    return invoke<MpPingResult>('ping_multiplayer_server', { endpoint });
+  },
+
+  async prepareMultiplayerClient(sourceDir?: string | null): Promise<MpClientStatus> {
+    requireDesktop();
+    return invoke<MpClientStatus>('prepare_multiplayer_client', {
+      sourceDir: sourceDir ?? null,
+    });
+  },
+
+  async launchMultiplayerServer(
+    hostSlug: string,
+    connectTarget: string,
+  ): Promise<LaunchResult> {
+    requireDesktop();
+    return invoke<LaunchResult>('launch_multiplayer_server', {
+      hostSlug,
+      connectTarget,
+    });
   },
 
   async saveSettings(settings: AppSettings): Promise<AppSettings> {

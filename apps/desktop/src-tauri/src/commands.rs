@@ -7,6 +7,9 @@ use hive_core::{
     hardware,
     migration::{self, MigrationReport},
     mods::{self, ModScanReport},
+    multiplayer::{
+        self, MpClientStatus, MpPingResult, MpServerListSnapshot, MpSettings,
+    },
     paths::{self, LegacyLocation, StationRoots},
     ports::{self, PortEntry},
     presets::{self, SmartPresetPlan, SmartPresetProfile},
@@ -51,6 +54,14 @@ pub struct BootstrapState {
     pub legacy_locations: Vec<LegacyLocation>,
     pub vault_stats: SaveFolderStats,
     pub last_migration: Option<MigrationReport>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MultiplayerState {
+    pub settings: MpSettings,
+    pub client_status: MpClientStatus,
+    pub cached_servers: Option<MpServerListSnapshot>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -456,6 +467,101 @@ pub fn restore_save_backup(backup_name: String) -> Result<usize, String> {
     };
     saves::restore_directory_backup(&backup_dir, &roots.saves_vault(), &roots.saves_backups())
         .map_err(|error| format!("Could not restore save backup: {error}"))
+}
+
+#[tauri::command]
+pub fn get_multiplayer_state() -> Result<MultiplayerState, String> {
+    let roots = resolve_roots()?;
+    Ok(MultiplayerState {
+        settings: MpSettings::load(&roots),
+        client_status: multiplayer::inspect_mp_client(&roots),
+        cached_servers: multiplayer::load_cached_servers(&roots),
+    })
+}
+
+#[tauri::command]
+pub fn save_multiplayer_settings(settings: MpSettings) -> Result<MpSettings, String> {
+    let roots = resolve_roots()?;
+    let normalized = settings.normalize();
+    normalized
+        .save(&roots)
+        .map_err(|e| format!("Não foi possível salvar configurações Multiplayer: {e}"))?;
+    Ok(normalized)
+}
+
+#[tauri::command]
+pub async fn refresh_multiplayer_servers(
+    masterlist_url: Option<String>,
+) -> Result<MpServerListSnapshot, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let roots = resolve_roots()?;
+        let settings = MpSettings::load(&roots);
+        let url = masterlist_url
+            .filter(|u| !u.trim().is_empty())
+            .unwrap_or(settings.masterlist_url);
+        multiplayer::fetch_servers_manual(&roots, &url)
+    })
+    .await
+    .map_err(|e| format!("Task join failed: {e}"))?
+}
+
+#[tauri::command]
+pub async fn ping_multiplayer_server(endpoint: String) -> Result<MpPingResult, String> {
+    tauri::async_runtime::spawn_blocking(move || multiplayer::ping_server_endpoint(&endpoint))
+        .await
+        .map_err(|e| format!("Task join failed: {e}"))
+}
+
+#[tauri::command]
+pub async fn prepare_multiplayer_client(
+    source_dir: Option<String>,
+) -> Result<MpClientStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let roots = resolve_roots()?;
+        let override_path = source_dir
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .map(PathBuf::from);
+        multiplayer::build_and_install_hardened_client(&roots, override_path.as_deref())
+    })
+    .await
+    .map_err(|e| format!("Task join failed: {e}"))?
+}
+
+#[tauri::command]
+pub fn launch_multiplayer_server(
+    host_slug: String,
+    connect_target: String,
+) -> Result<LaunchResult, String> {
+    let roots = resolve_roots()?;
+    let settings = AppSettings::load(&roots)
+        .map_err(|error| format!("Could not load settings: {error}"))?;
+    let game_folder = settings.game_folder.ok_or_else(|| {
+        "Selecione sua pasta do GTA VI (contendo game_scarlett_master.exe) em Configurações primeiro."
+            .to_string()
+    })?;
+    let port = ports::find_in_catalog(&roots, &host_slug)
+        .ok_or_else(|| format!("Build host desconhecida: {host_slug}"))?;
+    let mp_settings = MpSettings::load(&roots);
+    let (mp_env, _data_mp) =
+        multiplayer::build_mp_launch_env(&roots, &port.slug, &connect_target, &mp_settings)?;
+
+    let running = runner::launch_port(
+        &port,
+        &roots,
+        &game_folder,
+        &settings.console_mode,
+        &mp_env,
+    )
+    .map_err(|err| err.message)?;
+
+    Ok(LaunchResult {
+        pid: running.child.id(),
+        executable: running.executable,
+        log_file: running.log_file,
+        verification: running.verification,
+        save_sync: None,
+    })
 }
 
 #[tauri::command]

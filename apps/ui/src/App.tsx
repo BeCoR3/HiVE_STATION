@@ -14,6 +14,7 @@ import { t } from './i18n/strings';
 import { CommunityPage } from './pages/CommunityPage';
 import { LibraryPage } from './pages/LibraryPage';
 import { ModsPage } from './pages/ModsPage';
+import { MultiplayerPage } from './pages/MultiplayerPage';
 import { SettingsPage } from './pages/SettingsPage';
 import type {
   AppSettings,
@@ -50,9 +51,10 @@ export function App() {
     function onKeyDown(e: KeyboardEvent) {
       if (e.ctrlKey && !e.altKey) {
         if (e.key === '1') setNav('library');
-        else if (e.key === '2') setNav('community');
-        else if (e.key === '3') setNav('mods');
-        else if (e.key === '4') setNav('settings');
+        else if (e.key === '2') setNav('multiplayer');
+        else if (e.key === '3') setNav('community');
+        else if (e.key === '4') setNav('mods');
+        else if (e.key === '5') setNav('settings');
       } else if (e.key === 'F5') {
         e.preventDefault();
         refresh().catch(() => {});
@@ -201,6 +203,7 @@ export function App() {
                 onSettingsUpdated={handleSettingsUpdated}
               />
             )}
+            {nav === 'multiplayer' && <MultiplayerPage lang={lang} />}
             {nav === 'community' && (
               <CommunityPage lang={lang} onOpenLibrary={() => setNav('library')} />
             )}

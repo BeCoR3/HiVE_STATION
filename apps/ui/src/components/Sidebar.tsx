@@ -1,4 +1,4 @@
-import { Crown, Layers, Puzzle, Settings, Users } from 'lucide-react';
+import { Crown, Globe, Layers, Puzzle, Settings, Users } from 'lucide-react';
 import type { Lang } from '../i18n/strings';
 import { t } from '../i18n/strings';
 import type { NavSection } from '../types/station';
@@ -35,15 +35,22 @@ export function Sidebar({
     shortcut: string;
   }> = [
     { id: 'library', label: copy.navLibrary, icon: Layers, shortcut: 'Ctrl+1' },
-    { id: 'community', label: copy.navCommunity, icon: Users, shortcut: 'Ctrl+2' },
+    {
+      id: 'multiplayer',
+      label: copy.navMultiplayer,
+      icon: Globe,
+      badge: 'AmericasM',
+      shortcut: 'Ctrl+2',
+    },
+    { id: 'community', label: copy.navCommunity, icon: Users, shortcut: 'Ctrl+3' },
     {
       id: 'mods',
       label: copy.navMods,
       icon: Puzzle,
       badge: copy.testingBadge,
-      shortcut: 'Ctrl+3',
+      shortcut: 'Ctrl+4',
     },
-    { id: 'settings', label: copy.navSettings, icon: Settings, shortcut: 'Ctrl+4' },
+    { id: 'settings', label: copy.navSettings, icon: Settings, shortcut: 'Ctrl+5' },
   ];
 
   const initials = (profile.handle.trim().slice(0, 2) || 'HS').toUpperCase();

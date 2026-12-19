@@ -342,4 +342,63 @@ export interface LaunchResult {
   saveSync: SyncSummary | null;
 }
 
-export type NavSection = 'library' | 'community' | 'mods' | 'settings';
+export interface MpSettings {
+  nickname: string;
+  preferredHostSlug: string;
+  masterlistUrl: string;
+  favorites: string[];
+  allowDiscordIdentity: boolean;
+  allowSteamIdentity: boolean;
+}
+
+export interface MpServerEntry {
+  serverId: string;
+  name: string;
+  endpoint: string;
+  joinUrl: string | null;
+  connectTarget: string;
+  profile: string;
+  players: number;
+  maxPlayers: number;
+  peak24h: number | null;
+  tags: string[];
+  whitelisted: boolean;
+  privacy: boolean;
+  description: string | null;
+  website: string | null;
+  discord: string | null;
+  resourceCount: number | null;
+  lastSeenUnix: number | null;
+}
+
+export interface MpServerListSnapshot {
+  fetchedAtUnix: number;
+  sourceUrl: string;
+  servers: MpServerEntry[];
+}
+
+export interface MpClientStatus {
+  installed: boolean;
+  dllPath: string;
+  sha256: string | null;
+  pinnedSha256: string | null;
+  verified: boolean;
+  localSourceDir: string | null;
+  bogdyReady: boolean;
+  cnfReady: boolean;
+}
+
+export interface MpPingResult {
+  endpoint: string;
+  reachable: boolean;
+  rttMs: number | null;
+  note: string;
+}
+
+export interface MultiplayerState {
+  settings: MpSettings;
+  clientStatus: MpClientStatus;
+  cachedServers: MpServerListSnapshot | null;
+}
+
+export type NavSection = 'library' | 'multiplayer' | 'community' | 'mods' | 'settings';

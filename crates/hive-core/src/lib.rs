@@ -11,6 +11,7 @@ pub mod game_verify;
 pub mod hardware;
 pub mod migration;
 pub mod mods;
+pub mod multiplayer;
 pub mod paths;
 pub mod ports;
 pub mod presets;

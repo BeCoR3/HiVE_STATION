@@ -3,6 +3,7 @@ export type Lang = 'pt-BR' | 'en';
 export const strings = {
   'pt-BR': {
     navLibrary: 'Biblioteca',
+    navMultiplayer: 'Multiplayer',
     navCommunity: 'Comunidade',
     navMods: 'Mods',
     navSettings: 'Configurações',
@@ -72,6 +73,7 @@ export const strings = {
   },
   en: {
     navLibrary: 'Library',
+    navMultiplayer: 'Multiplayer',
     navCommunity: 'Community',
     navMods: 'Mods',
     navSettings: 'Settings',
