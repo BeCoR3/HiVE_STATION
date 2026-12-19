@@ -1,6 +1,7 @@
 import { AlertTriangle, CheckCircle2, X } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { isTauriDesktop, stationApi } from './api/station';
+import { FirstRunWizard } from './components/FirstRunWizard';
 import {
   loadProfileCosmetics,
   ProfileStudioModal,
@@ -28,6 +29,7 @@ export function App() {
   const [state, setState] = useState<BootstrapState | null>(null);
   const [nav, setNav] = useState<NavSection>('library');
   const [profileOpen, setProfileOpen] = useState(false);
+  const [wizardOpen, setWizardOpen] = useState(false);
   const [profile, setProfile] = useState<ProfileCosmetics>(() => loadProfileCosmetics());
   const [dismissedMigrationTs, setDismissedMigrationTs] = useState<number>(() => {
     try {
@@ -214,6 +216,7 @@ export function App() {
                 lang={lang}
                 onRefresh={refresh}
                 onSettingsUpdated={handleSettingsUpdated}
+                onOpenWizard={() => setWizardOpen(true)}
               />
             )}
           </div>
@@ -225,6 +228,17 @@ export function App() {
           profile={profile}
           onChange={handleProfileChange}
           onClose={() => setProfileOpen(false)}
+        />
+      )}
+
+      {(wizardOpen || (isTauriDesktop() && !state.settings.firstRunCompleted)) && (
+        <FirstRunWizard
+          state={state}
+          lang={lang}
+          onSettingsUpdated={handleSettingsUpdated}
+          onRefresh={refresh}
+          onClose={() => setWizardOpen(false)}
+          allowCloseWithoutCompleting={wizardOpen && state.settings.firstRunCompleted}
         />
       )}
     </div>

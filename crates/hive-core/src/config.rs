@@ -1,3 +1,4 @@
+use crate::launch_options::PortLaunchOptions;
 use crate::paths::{StationRoots, is_reparse_point, path_has_link_component};
 use crate::ports::{self, is_permanently_quarantined};
 use serde::{Deserialize, Serialize};
@@ -27,6 +28,12 @@ pub struct AppSettings {
     pub theme_accent: String,
     /// Preferred Xbox Scarlett console profile: `"series-x"` | `"series-s"`.
     pub console_mode: String,
+    /// Whether the user has completed the first-run setup wizard.
+    #[serde(default)]
+    pub first_run_completed: bool,
+    /// Per-port launch customization (extra args, env vars, HDR10, turbo shader precompile).
+    #[serde(default)]
+    pub launch_options: BTreeMap<String, PortLaunchOptions>,
     /// Custom source overrides for non-official ports only.
     pub port_source_overrides: BTreeMap<String, String>,
     pub port_installed_revisions: BTreeMap<String, String>,
@@ -45,6 +52,8 @@ impl Default for AppSettings {
             theme_style: "cyber-hive".into(),
             theme_accent: "gold".into(),
             console_mode: "series-x".into(),
+            first_run_completed: false,
+            launch_options: BTreeMap::new(),
             port_source_overrides: BTreeMap::new(),
             port_installed_revisions: BTreeMap::new(),
             port_save_modes: BTreeMap::new(),
@@ -493,5 +502,36 @@ mod tests {
         assert!(rejected.is_err());
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn settings_backwards_compatible_and_round_trips_first_run_and_launch_options() {
+        let legacy_json = r#"{ "schemaVersion": 1, "language": "en" }"#;
+        let legacy: AppSettings = serde_json::from_str(legacy_json).unwrap();
+        assert!(!legacy.first_run_completed);
+        assert!(legacy.launch_options.is_empty());
+
+        let mut env_vars = BTreeMap::new();
+        env_vars.insert("TEST_FLAG".into(), "1".into());
+        let mut settings = AppSettings {
+            first_run_completed: true,
+            ..AppSettings::default()
+        };
+        settings.launch_options.insert(
+            "hivequeen-victory".into(),
+            PortLaunchOptions {
+                extra_args: "-windowed".into(),
+                env_vars,
+                hdr10: true,
+                turbo_shader_precompile: true,
+            },
+        );
+
+        let serialized = serde_json::to_string(&settings).unwrap();
+        assert!(serialized.contains("\"firstRunCompleted\":true"));
+        assert!(serialized.contains("\"launchOptions\""));
+        let round_trip: AppSettings = serde_json::from_str(&serialized).unwrap();
+        assert!(round_trip.first_run_completed);
+        assert_eq!(round_trip.launch_options, settings.launch_options);
     }
 }

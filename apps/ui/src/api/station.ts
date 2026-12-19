@@ -10,6 +10,7 @@ import type {
   DiagnosticsReport,
   GameFileIntegrity,
   HardwareRig,
+  KeybindRow,
   LaunchResult,
   MigrationReport,
   ModScanReport,
@@ -18,13 +19,20 @@ import type {
   MpServerListSnapshot,
   MpSettings,
   MultiplayerState,
+  NvProfileApplyResult,
+  NvProfileStatus,
+  PortLaunchOptions,
+  PortableToolchainStatus,
   RunnerOutput,
   SaveBackupEntry,
   ScanReport,
+  SdkInstallResult,
   SmartPresetPlan,
   SmartPresetProfile,
   SyncSummary,
+  ToolchainInstallResult,
   ToolchainReport,
+  UpdateCheckResult,
   VendorDllVerification,
 } from '../types/station';
 
@@ -34,7 +42,7 @@ export function isTauriDesktop(): boolean {
 
 const WEB_FALLBACK_STATE: BootstrapState = {
   appName: 'HiVE Station',
-  coreVersion: '0.1.0',
+  coreVersion: '0.3.0',
   runtimeRoot: '%LOCALAPPDATA%\\HiVE Station',
   savesVaultDir: '%LOCALAPPDATA%\\HiVE Station\\saves\\vault',
   quarantineDir: '%LOCALAPPDATA%\\HiVE Station\\quarantine',
@@ -52,6 +60,8 @@ const WEB_FALLBACK_STATE: BootstrapState = {
     portSourceOverrides: {},
     portInstalledRevisions: {},
     portSaveModes: {},
+    firstRunCompleted: true,
+    launchOptions: {},
   },
   portwatchUpdatedAt: '2026-12-17',
   portwatchSource: 'Snapshot Offline',
@@ -407,6 +417,104 @@ export const stationApi = {
       sdkId,
       sourceRoot,
     });
+  },
+
+  async installOfficialSdk(slug: string, sdkId: string): Promise<SdkInstallResult> {
+    requireDesktop();
+    return invoke<SdkInstallResult>('install_official_sdk', { slug, sdkId });
+  },
+
+  async queryNvProfile(): Promise<NvProfileStatus> {
+    if (!isTauriDesktop()) {
+      return {
+        nvidiaAvailable: false,
+        settingId: 0x001abc0f,
+        targets: [],
+        message: 'Disponível apenas no aplicativo desktop Windows.',
+      };
+    }
+    return invoke<NvProfileStatus>('query_nv_profile');
+  },
+
+  async applyNvProfile(megabytes = 1024): Promise<NvProfileApplyResult> {
+    requireDesktop();
+    return invoke<NvProfileApplyResult>('apply_nv_profile', { megabytes });
+  },
+
+  async inspectPortableToolchain(): Promise<PortableToolchainStatus> {
+    if (!isTauriDesktop()) {
+      return {
+        hasGit: false,
+        gitPath: null,
+        gitIsPortable: false,
+        hasRust: false,
+        cargoPath: null,
+        rustIsPortable: false,
+        hasMsvc: false,
+        msvcPath: null,
+        hasWindowsSdk: false,
+        allReady: false,
+      };
+    }
+    return invoke<PortableToolchainStatus>('inspect_portable_toolchain');
+  },
+
+  async installPortableMingit(): Promise<ToolchainInstallResult> {
+    requireDesktop();
+    return invoke<ToolchainInstallResult>('install_portable_mingit');
+  },
+
+  async installPortableRust(): Promise<ToolchainInstallResult> {
+    requireDesktop();
+    return invoke<ToolchainInstallResult>('install_portable_rust');
+  },
+
+  async checkLauncherUpdates(): Promise<UpdateCheckResult> {
+    requireDesktop();
+    return invoke<UpdateCheckResult>('check_launcher_updates');
+  },
+
+  async downloadAndLaunchUpdate(
+    installerUrl: string,
+    installerName: string,
+    expectedSha256: string,
+  ): Promise<string> {
+    requireDesktop();
+    return invoke<string>('download_and_launch_update', {
+      installerUrl,
+      installerName,
+      expectedSha256,
+    });
+  },
+
+  async getPortLaunchOptions(slug: string): Promise<PortLaunchOptions> {
+    if (!isTauriDesktop()) {
+      return {
+        extraArgs: '',
+        envVars: {},
+        hdr10: false,
+        turboShaderPrecompile: false,
+      };
+    }
+    return invoke<PortLaunchOptions>('get_port_launch_options', { slug });
+  },
+
+  async savePortLaunchOptions(
+    slug: string,
+    options: PortLaunchOptions,
+  ): Promise<PortLaunchOptions> {
+    requireDesktop();
+    return invoke<PortLaunchOptions>('save_port_launch_options', { slug, options });
+  },
+
+  async loadPortKeybinds(slug: string): Promise<KeybindRow[]> {
+    if (!isTauriDesktop()) return [];
+    return invoke<KeybindRow[]>('load_port_keybinds', { slug });
+  },
+
+  async setFirstRunCompleted(completed: boolean): Promise<AppSettings> {
+    requireDesktop();
+    return invoke<AppSettings>('set_first_run_completed', { completed });
   },
 
   async scanMods(): Promise<ModScanReport> {

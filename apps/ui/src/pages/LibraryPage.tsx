@@ -7,6 +7,8 @@ import {
   FolderSync,
   Gauge,
   Hammer,
+  Keyboard,
+  Loader2,
   Lock,
   Play,
   RefreshCw,
@@ -24,7 +26,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { stationApi } from '../api/station';
+import { isTauriDesktop, stationApi } from '../api/station';
 import { AmdBadge, EloCrest, NvidiaBadge, eloName } from '../components/Icons';
 import { PlateEffectLayer } from '../components/PlateEffectLayer';
 import { InfoTip } from '../components/InfoTip';
@@ -34,7 +36,10 @@ import type {
   AppSettings,
   BootstrapState,
   DiagnosticsReport,
+  KeybindRow,
+  NvProfileStatus,
   OfficialSdkTransparencyInfo,
+  PortLaunchOptions,
   PortRuntimeCard,
   ScanReport,
   Severity,
@@ -97,6 +102,17 @@ export function LibraryPage({
   const [diagReport, setDiagReport] = useState<DiagnosticsReport | null>(null);
   const [toolchain, setToolchain] = useState<ToolchainReport | null>(null);
   const [sdkModal, setSdkModal] = useState<OfficialSdkTransparencyInfo | null>(null);
+  const [nvStatus, setNvStatus] = useState<NvProfileStatus | null>(null);
+  const [nvHeapMb, setNvHeapMb] = useState<number>(1024);
+  const [launchOpts, setLaunchOpts] = useState<PortLaunchOptions>({
+    extraArgs: '',
+    envVars: {},
+    hdr10: false,
+    turboShaderPrecompile: false,
+  });
+  const [envText, setEnvText] = useState('');
+  const [keybinds, setKeybinds] = useState<KeybindRow[]>([]);
+  const [showKeybinds, setShowKeybinds] = useState(false);
 
   const [ratings, setRatings] = useState<Record<string, number>>(() => {
     try {
@@ -145,7 +161,89 @@ export function LibraryPage({
       .readPortLog(selected.entry.slug, 120)
       .then(setGameLog)
       .catch(() => setGameLog([]));
+    if (isTauriDesktop()) {
+      stationApi
+        .getPortLaunchOptions(selected.entry.slug)
+        .then((opts) => {
+          setLaunchOpts(opts);
+          setEnvText(
+            Object.entries(opts.envVars)
+              .map(([k, v]) => `${k}=${v}`)
+              .join('\n'),
+          );
+        })
+        .catch(() => {});
+      stationApi
+        .loadPortKeybinds(selected.entry.slug)
+        .then(setKeybinds)
+        .catch(() => setKeybinds([]));
+    }
   }, [selected?.entry.slug, selected?.hasExistingSettingsIni]);
+
+  useEffect(() => {
+    if (activeTab === 'sdks' && isTauriDesktop() && !nvStatus) {
+      stationApi
+        .queryNvProfile()
+        .then(setNvStatus)
+        .catch(() => {});
+    }
+  }, [activeTab, nvStatus]);
+
+  async function handlePlayClick(slug: string) {
+    let activeSettings = state.settings;
+    if (!activeSettings.gameFolder || !activeSettings.gameFolder.trim()) {
+      const picked = await stationApi.pickFolder(
+        lang === 'pt-BR'
+          ? 'Selecione a pasta do GTA VI (contendo game_scarlett_master.exe)'
+          : 'Select GTA VI folder (containing game_scarlett_master.exe)',
+      );
+      if (!picked) return;
+      const check = await stationApi.verifyGameIntegrity(
+        picked,
+        activeSettings.trustedGameSha256,
+      );
+      if (check.status === 'missing') {
+        throw new Error(
+          lang === 'pt-BR'
+            ? 'game_scarlett_master.exe não encontrado na pasta selecionada.'
+            : 'game_scarlett_master.exe was not found in the selected folder.',
+        );
+      }
+      activeSettings = await stationApi.saveSettings({
+        ...activeSettings,
+        gameFolder: picked,
+      });
+      onSettingsUpdated(activeSettings);
+    }
+
+    const res = await stationApi.launchPort(slug);
+    setRunningPid(res.pid);
+    setStatusMessage(`Iniciado (PID ${res.pid}) · Log: ${res.logFile}`);
+  }
+
+  async function saveLaunchOptionsForPort(slug: string) {
+    const parsedEnv: Record<string, string> = {};
+    for (const rawLine of envText.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line || line.startsWith('#')) continue;
+      const eq = line.indexOf('=');
+      if (eq <= 0) continue;
+      const key = line.slice(0, eq).trim();
+      const val = line.slice(eq + 1).trim();
+      if (key) parsedEnv[key] = val;
+    }
+    const next: PortLaunchOptions = {
+      ...launchOpts,
+      envVars: parsedEnv,
+    };
+    const saved = await stationApi.savePortLaunchOptions(slug, next);
+    setLaunchOpts(saved);
+    setStatusMessage(
+      lang === 'pt-BR'
+        ? 'Opções de inicialização salvas para esta build.'
+        : 'Launch options saved for this build.',
+    );
+  }
 
   async function runAction(label: string, fn: () => Promise<void>) {
     setBusyAction(label);
@@ -543,13 +641,7 @@ export function LibraryPage({
                             type="button"
                             disabled={busyAction !== null || !selected.executable}
                             onClick={() =>
-                              runAction('launch', async () => {
-                                const res = await stationApi.launchPort(selected.entry.slug);
-                                setRunningPid(res.pid);
-                                setStatusMessage(
-                                  `Iniciado (PID ${res.pid}) · Log: ${res.logFile}`,
-                                );
-                              })
+                              runAction('launch', () => handlePlayClick(selected.entry.slug))
                             }
                             className="accent-btn inline-flex items-center gap-2 rounded-full px-6 py-2.5 text-xs font-extrabold uppercase tracking-wide disabled:cursor-not-allowed disabled:opacity-40"
                           >
@@ -694,8 +786,58 @@ export function LibraryPage({
             )}
 
             {errorMessage && (
-              <div className="rounded-2xl border border-red-500/45 bg-red-500/15 px-4 py-3 text-xs text-red-100 backdrop-blur-md">
-                {errorMessage}
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-red-500/45 bg-red-500/15 px-4 py-3 text-xs text-red-100 backdrop-blur-md">
+                <span className="min-w-0 flex-1">{errorMessage}</span>
+                <div className="flex shrink-0 flex-wrap gap-2">
+                  {errorMessage.includes('[HIVE-MISSING-GIT]') && (
+                    <button
+                      type="button"
+                      disabled={busyAction !== null}
+                      onClick={() =>
+                        runAction('install-mingit', async () => {
+                          const res = await stationApi.installPortableMingit();
+                          setStatusMessage(
+                            lang === 'pt-BR'
+                              ? `MinGit instalado (${res.versionTag ?? 'OK'}). Agora clique em 'Baixar / Atualizar código' novamente.`
+                              : `MinGit installed (${res.versionTag ?? 'OK'}). You can now click Fetch / Update source again.`,
+                          );
+                        })
+                      }
+                      className="accent-btn inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[11px] font-bold disabled:opacity-50"
+                    >
+                      {busyAction === 'install-mingit' ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <Download className="h-3 w-3" />
+                      )}
+                      {lang === 'pt-BR' ? 'Instalar MinGit' : 'Install MinGit'}
+                    </button>
+                  )}
+                  {errorMessage.includes('[HIVE-MISSING-CARGO]') && (
+                    <button
+                      type="button"
+                      disabled={busyAction !== null}
+                      onClick={() =>
+                        runAction('install-rust', async () => {
+                          const res = await stationApi.installPortableRust();
+                          setStatusMessage(
+                            lang === 'pt-BR'
+                              ? `Rust/Cargo portátil instalado em ${res.installedPath}. Clique em 'Preparar build' novamente.`
+                              : `Portable Rust/Cargo installed at ${res.installedPath}. You can now click Build locally again.`,
+                          );
+                        })
+                      }
+                      className="accent-btn inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[11px] font-bold disabled:opacity-50"
+                    >
+                      {busyAction === 'install-rust' ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <Download className="h-3 w-3" />
+                      )}
+                      {lang === 'pt-BR' ? 'Instalar Rust' : 'Install Rust'}
+                    </button>
+                  )}
+                </div>
               </div>
             )}
 
@@ -1113,6 +1255,179 @@ export function LibraryPage({
                         </div>
                       )}
                     </div>
+
+                    {/* Launch Options (HDR10, Turbo Shader Precompile, Custom Args & Env) */}
+                    <div className="hive-panel rounded-2xl p-5 space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-center gap-2">
+                          <Terminal className="h-4 w-4 text-sky-400" />
+                          <h2 className="text-sm font-bold text-white">
+                            {lang === 'pt-BR'
+                              ? 'Opções de Inicialização'
+                              : 'Launch Options'}
+                          </h2>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={busyAction !== null}
+                          onClick={() =>
+                            runAction('save-launch-opts', () =>
+                              saveLaunchOptionsForPort(selected.entry.slug),
+                            )
+                          }
+                          className="accent-btn rounded-full px-4 py-1.5 text-xs font-bold disabled:opacity-45"
+                        >
+                          {lang === 'pt-BR' ? 'Salvar opções' : 'Save options'}
+                        </button>
+                      </div>
+
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <label className="flex cursor-pointer items-center justify-between rounded-xl border border-white/10 bg-black/25 px-3.5 py-2.5 text-xs">
+                          <div>
+                            <div className="font-bold text-slate-100">HDR10</div>
+                            <div className="text-[10px] text-slate-400">
+                              {lang === 'pt-BR'
+                                ? 'Ativa variáveis HDR10 ao iniciar esta build.'
+                                : 'Enables HDR10 env flags when launching this build.'}
+                            </div>
+                          </div>
+                          <input
+                            type="checkbox"
+                            checked={launchOpts.hdr10}
+                            onChange={(e) =>
+                              setLaunchOpts((prev) => ({ ...prev, hdr10: e.target.checked }))
+                            }
+                            className="h-4 w-4 accent-amber-400"
+                          />
+                        </label>
+
+                        <label className="flex cursor-pointer items-center justify-between rounded-xl border border-white/10 bg-black/25 px-3.5 py-2.5 text-xs">
+                          <div>
+                            <div className="font-bold text-slate-100">
+                              Turbo Shader Precompile
+                            </div>
+                            <div className="text-[10px] text-slate-400">
+                              {lang === 'pt-BR'
+                                ? 'Acelera compilação inicial de shaders (state cache).'
+                                : 'Speeds up initial shader compilation (state cache).'}
+                            </div>
+                          </div>
+                          <input
+                            type="checkbox"
+                            checked={launchOpts.turboShaderPrecompile}
+                            onChange={(e) =>
+                              setLaunchOpts((prev) => ({
+                                ...prev,
+                                turboShaderPrecompile: e.target.checked,
+                              }))
+                            }
+                            className="h-4 w-4 accent-amber-400"
+                          />
+                        </label>
+                      </div>
+
+                      <div className="grid gap-3 md:grid-cols-2">
+                        <label className="space-y-1">
+                          <span className="text-[11px] font-bold text-slate-200">
+                            {lang === 'pt-BR'
+                              ? 'Argumentos extras (CLI)'
+                              : 'Extra arguments (CLI)'}
+                          </span>
+                          <input
+                            type="text"
+                            value={launchOpts.extraArgs}
+                            onChange={(e) =>
+                              setLaunchOpts((prev) => ({
+                                ...prev,
+                                extraArgs: e.target.value,
+                              }))
+                            }
+                            placeholder="--windowed ..."
+                            className="w-full rounded-xl border border-white/12 bg-black/35 px-3 py-2 font-mono text-xs text-slate-100 focus:border-amber-400/50 focus:outline-none"
+                          />
+                        </label>
+
+                        <label className="space-y-1">
+                          <span className="text-[11px] font-bold text-slate-200">
+                            {lang === 'pt-BR'
+                              ? 'Variáveis de ambiente (NAME=valor)'
+                              : 'Environment variables (NAME=value)'}
+                          </span>
+                          <textarea
+                            rows={2}
+                            value={envText}
+                            onChange={(e) => setEnvText(e.target.value)}
+                            placeholder="VAR_EXEMPLO=1"
+                            className="w-full rounded-xl border border-white/12 bg-black/35 px-3 py-2 font-mono text-xs text-slate-100 focus:border-amber-400/50 focus:outline-none"
+                          />
+                        </label>
+                      </div>
+                    </div>
+
+                    {/* Keybinds (controls.ini) */}
+                    <div className="hive-panel rounded-2xl p-5 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <Keyboard className="h-4 w-4 text-amber-400" />
+                          <h2 className="text-sm font-bold text-white">
+                            {lang === 'pt-BR'
+                              ? 'Atalhos & Controles (controls.ini)'
+                              : 'Keybinds & Controls (controls.ini)'}
+                          </h2>
+                        </div>
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              stationApi
+                                .loadPortKeybinds(selected.entry.slug)
+                                .then(setKeybinds)
+                                .catch(() => {})
+                            }
+                            className="rounded-full border border-white/15 bg-white/8 px-3 py-1 text-[11px] text-slate-200 hover:bg-white/15"
+                          >
+                            {lang === 'pt-BR' ? 'Recarregar' : 'Reload'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setShowKeybinds((v) => !v)}
+                            className="rounded-full border border-white/15 bg-white/8 px-3 py-1 text-[11px] font-semibold text-slate-200 hover:bg-white/15"
+                          >
+                            {showKeybinds
+                              ? lang === 'pt-BR'
+                                ? 'Ocultar'
+                                : 'Hide'
+                              : `${lang === 'pt-BR' ? 'Ver controles' : 'Show controls'} (${keybinds.length})`}
+                          </button>
+                        </div>
+                      </div>
+
+                      {showKeybinds && (
+                        <div className="grid max-h-64 gap-2 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-3">
+                          {keybinds.length === 0 ? (
+                            <p className="text-xs text-slate-400">
+                              {lang === 'pt-BR'
+                                ? 'Nenhum arquivo controls.ini encontrado ainda.'
+                                : 'No controls.ini found yet.'}
+                            </p>
+                          ) : (
+                            keybinds.map((row) => (
+                              <div
+                                key={row.action}
+                                className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/25 px-3 py-2 text-xs"
+                              >
+                                <span className="truncate font-semibold text-slate-200">
+                                  {row.action}
+                                </span>
+                                <span className="shrink-0 rounded-md bg-white/10 px-2 py-0.5 font-mono text-[10px] text-amber-200">
+                                  {row.keys.join(' / ')}
+                                </span>
+                              </div>
+                            ))
+                          )}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 )}
 
@@ -1161,19 +1476,149 @@ export function LibraryPage({
                                   {sdk.subfolder}/ · {sdk.exactDlls.join(', ')}
                                 </p>
                               </div>
-                              <div className="flex justify-end">
+                              <div className="flex justify-end gap-2">
+                                <button
+                                  type="button"
+                                  disabled={busyAction !== null}
+                                  onClick={() =>
+                                    runAction(`sdk-online-${sdk.id}`, async () => {
+                                      const res = await stationApi.installOfficialSdk(
+                                        selected.entry.slug,
+                                        sdk.id,
+                                      );
+                                      setActionLog(res.log);
+                                      const okCount = res.files.filter((v) => v.trusted).length;
+                                      setStatusMessage(
+                                        lang === 'pt-BR'
+                                          ? `SDK oficial instalado (${okCount} DLL(s) verificadas em ${sdk.subfolder}/).`
+                                          : `Official SDK installed (${okCount} verified DLL(s) in ${sdk.subfolder}/).`,
+                                      );
+                                    })
+                                  }
+                                  className="accent-btn inline-flex items-center gap-1 rounded-full px-3.5 py-1.5 text-[11px] font-bold disabled:opacity-45"
+                                >
+                                  {busyAction === `sdk-online-${sdk.id}` ? (
+                                    <Loader2 className="h-3 w-3 animate-spin" />
+                                  ) : (
+                                    <Download className="h-3 w-3" />
+                                  )}
+                                  {ok
+                                    ? lang === 'pt-BR'
+                                      ? 'Atualizar'
+                                      : 'Update'
+                                    : lang === 'pt-BR'
+                                      ? 'Instalar online'
+                                      : 'Install online'}
+                                </button>
                                 <button
                                   type="button"
                                   onClick={() => setSdkModal(sdk)}
-                                  className="rounded-full border border-white/15 bg-white/8 px-3.5 py-1.5 text-[11px] font-semibold text-slate-100 hover:border-amber-400/50 hover:bg-white/14"
+                                  className="rounded-full border border-white/15 bg-white/8 px-3 py-1.5 text-[11px] font-semibold text-slate-100 hover:border-amber-400/50 hover:bg-white/14"
                                 >
-                                  {ok ? 'Verificar / Reimportar' : 'Instalar (Transparência)'}
+                                  {lang === 'pt-BR' ? 'Detalhes / Pasta' : 'Details / Local'}
                                 </button>
                               </div>
                             </div>
                           );
                         })}
                       </div>
+                    </div>
+
+                    {/* NVIDIA Driver Profile (NVAPI DRS 0x001ABC0F) */}
+                    <div className="hive-panel rounded-2xl p-5 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-center gap-2">
+                          <Zap className="h-4 w-4 text-[#B4F43A]" />
+                          <div>
+                            <h2 className="text-sm font-bold text-white">
+                              {lang === 'pt-BR'
+                                ? 'Perfil de Driver NVIDIA (Shader Heap 0x001ABC0F)'
+                                : 'NVIDIA Driver Profile (Shader Heap 0x001ABC0F)'}
+                            </h2>
+                            <p className="text-[11px] text-slate-400">
+                              {nvStatus?.message ||
+                                (lang === 'pt-BR'
+                                  ? 'Configura o limite de heap de shaders para bogdy.exe e larp.exe via NVAPI.'
+                                  : 'Configures the shader heap limit for bogdy.exe and larp.exe via NVAPI.')}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <select
+                            value={nvHeapMb}
+                            onChange={(e) => setNvHeapMb(Number(e.target.value))}
+                            className="rounded-full border border-white/15 bg-slate-950 px-3 py-1.5 text-xs font-bold text-slate-100"
+                          >
+                            {[512, 1024, 2048, 4096].map((mb) => (
+                              <option key={mb} value={mb}>
+                                {mb} MB
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            disabled={busyAction !== null}
+                            onClick={() =>
+                              runAction('nv-query', async () => {
+                                const st = await stationApi.queryNvProfile();
+                                setNvStatus(st);
+                              })
+                            }
+                            className="rounded-full border border-white/15 bg-white/8 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-white/15"
+                          >
+                            {lang === 'pt-BR' ? 'Consultar' : 'Check'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busyAction !== null}
+                            onClick={() =>
+                              runAction('nv-apply', async () => {
+                                const res = await stationApi.applyNvProfile(nvHeapMb);
+                                const st = await stationApi.queryNvProfile();
+                                setNvStatus(st);
+                                if (res.ok) {
+                                  setStatusMessage(res.message);
+                                } else {
+                                  setErrorMessage(res.message);
+                                }
+                              })
+                            }
+                            className="accent-btn rounded-full px-4 py-1.5 text-xs font-bold disabled:opacity-45"
+                          >
+                            {lang === 'pt-BR' ? 'Aplicar perfil' : 'Apply profile'}
+                          </button>
+                        </div>
+                      </div>
+
+                      {nvStatus && nvStatus.targets.length > 0 && (
+                        <div className="grid gap-2 sm:grid-cols-2">
+                          {nvStatus.targets.map((tgt) => (
+                            <div
+                              key={tgt.exeName}
+                              className="flex items-center justify-between rounded-xl border border-white/10 bg-black/30 px-3.5 py-2.5 text-xs"
+                            >
+                              <div>
+                                <div className="font-mono font-bold text-slate-100">
+                                  {tgt.exeName}
+                                </div>
+                                <div className="text-[10px] text-slate-400">
+                                  {tgt.profileName || '—'}
+                                </div>
+                              </div>
+                              <span
+                                className={`rounded-full px-2.5 py-0.5 font-mono text-[10px] font-bold ${
+                                  tgt.profileFound && tgt.shaderHeapMb
+                                    ? 'bg-emerald-500/20 text-emerald-300'
+                                    : 'bg-white/10 text-slate-300'
+                                }`}
+                              >
+                                {tgt.shaderHeapMb != null ? `${tgt.shaderHeapMb} MB` : 'Padrão'}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
 
                     {/* Live Performance Diagnostics & Toolchain */}
@@ -1427,6 +1872,26 @@ export function LibraryPage({
                   const id = sdkModal.id;
                   const sub = sdkModal.subfolder;
                   setSdkModal(null);
+                  await runAction('sdk-online-modal', async () => {
+                    const res = await stationApi.installOfficialSdk(selected.entry.slug, id);
+                    setActionLog(res.log);
+                    const okCount = res.files.filter((v) => v.trusted).length;
+                    setStatusMessage(
+                      `SDK oficial baixado e verificado (${okCount} DLL(s) válidas em ${sub}/).`,
+                    );
+                  });
+                }}
+                className="accent-btn inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Instalar online (oficial)
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const id = sdkModal.id;
+                  const sub = sdkModal.subfolder;
+                  setSdkModal(null);
                   await runAction('sdk-sync', async () => {
                     const res = await stationApi.syncOfficialSdk(selected.entry.slug, id, null);
                     const okCount = res.filter((v) => v.trusted).length;
@@ -1435,9 +1900,9 @@ export function LibraryPage({
                     );
                   });
                 }}
-                className="accent-btn rounded-full px-4 py-2 text-xs font-bold"
+                className="rounded-full border border-white/15 bg-white/8 px-4 py-2 text-xs font-semibold text-slate-100 hover:bg-white/15"
               >
-                Sincronizar cópia assinada
+                Sincronizar cópia local
               </button>
             </div>
           </div>

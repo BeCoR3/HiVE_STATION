@@ -5,18 +5,26 @@ use hive_core::{
     diagnostics::{self, DiagnosticsReport, ToolchainReport},
     game_verify::{self, GameFileIntegrity},
     hardware,
+    keybinds::{self, KeybindRow},
+    launch_options::PortLaunchOptions,
     migration::{self, MigrationReport},
     mods::{self, ModScanReport},
     multiplayer::{
         self, MpClientStatus, MpPingResult, MpServerListSnapshot, MpSettings,
     },
+    nvprofile::{self, NvProfileApplyResult, NvProfileStatus},
     paths::{self, LegacyLocation, StationRoots},
     ports::{self, PortEntry},
     presets::{self, SmartPresetPlan, SmartPresetProfile},
     runner::{self, BuildArtifact, RunnerOutput},
     saves::{self, SaveBackupEntry, SaveFolderStats, SyncSummary},
-    sdk::{self, OfficialSdkStatus, OfficialSdkTransparencyInfo, VendorDllVerification},
+    sdk::{
+        self, OfficialSdkStatus, OfficialSdkTransparencyInfo, SdkInstallResult,
+        VendorDllVerification,
+    },
     security::{self, BinaryVerifyOutcome, BuildSanitizationResult, ScanReport},
+    toolchain::{self, ToolchainInstallResult, ToolchainStatus},
+    updater::{self, UpdateCheckResult},
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -270,12 +278,14 @@ pub fn launch_port(slug: String) -> Result<LaunchResult, String> {
         save_sync = saves::sync_port_with_vault(&roots, &port_saves, &port.slug).ok();
     }
 
-    let running = runner::launch_port(
+    let launch_opts = settings.launch_options.get(&port.slug);
+    let running = runner::launch_port_with_options(
         &port,
         &roots,
         &game_folder,
         &settings.console_mode,
         &BTreeMap::new(),
+        launch_opts,
     )
     .map_err(|err| err.message)?;
 
@@ -449,6 +459,157 @@ pub fn sync_official_sdk(
 }
 
 #[tauri::command]
+pub async fn install_official_sdk(
+    slug: String,
+    sdk_id: String,
+) -> Result<SdkInstallResult, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let roots = resolve_roots()?;
+        let port = ports::find_in_catalog(&roots, &slug)
+            .ok_or_else(|| format!("Unknown port slug: {slug}"))?;
+        if port.quarantined {
+            return Err("SDK installation is blocked for quarantined builds.".into());
+        }
+        let target_dir = roots
+            .port_install(&port.slug)
+            .ok_or_else(|| "Invalid port identifier.".to_string())?;
+        std::fs::create_dir_all(&target_dir)
+            .map_err(|error| format!("Could not create port runtime folder: {error}"))?;
+
+        let fallback = find_sdk_fallback_root(&roots, &target_dir);
+        sdk::install_official_sdk(&sdk_id, &target_dir, fallback.as_deref())
+    })
+    .await
+    .map_err(|err| format!("Task join failed: {err}"))?
+}
+
+fn find_sdk_fallback_root(roots: &StationRoots, target_dir: &std::path::Path) -> Option<PathBuf> {
+    if let Ok(entries) = std::fs::read_dir(roots.ports()) {
+        for item in entries.flatten() {
+            if item.path() != target_dir && item.path().is_dir() {
+                return Some(item.path());
+            }
+        }
+    }
+    if let Some(local_app) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
+        let legacy_victory = local_app.join("HiveQueen").join("Ports").join("hivequeen-victory");
+        if legacy_victory.is_dir() {
+            return Some(legacy_victory);
+        }
+        let legacy_larp = local_app.join("HiveQueen-Larp");
+        if legacy_larp.is_dir() {
+            return Some(legacy_larp);
+        }
+    }
+    None
+}
+
+#[tauri::command]
+pub fn query_nv_profile() -> NvProfileStatus {
+    nvprofile::query_status()
+}
+
+#[tauri::command]
+pub fn apply_nv_profile(megabytes: Option<u32>) -> NvProfileApplyResult {
+    nvprofile::apply_profile(megabytes.unwrap_or(1024))
+}
+
+#[tauri::command]
+pub fn inspect_portable_toolchain() -> ToolchainStatus {
+    toolchain::inspect_toolchain()
+}
+
+#[tauri::command]
+pub async fn install_portable_mingit() -> Result<ToolchainInstallResult, String> {
+    tauri::async_runtime::spawn_blocking(toolchain::install_portable_mingit)
+        .await
+        .map_err(|err| format!("Task join failed: {err}"))?
+}
+
+#[tauri::command]
+pub async fn install_portable_rust() -> Result<ToolchainInstallResult, String> {
+    tauri::async_runtime::spawn_blocking(toolchain::install_portable_rust)
+        .await
+        .map_err(|err| format!("Task join failed: {err}"))?
+}
+
+#[tauri::command]
+pub async fn check_launcher_updates() -> Result<UpdateCheckResult, String> {
+    tauri::async_runtime::spawn_blocking(updater::check_for_updates)
+        .await
+        .map_err(|err| format!("Task join failed: {err}"))?
+}
+
+#[tauri::command]
+pub async fn download_and_launch_update(
+    installer_url: String,
+    installer_name: String,
+    expected_sha256: String,
+) -> Result<PathBuf, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        updater::download_and_launch_update(&installer_url, &installer_name, &expected_sha256)
+    })
+    .await
+    .map_err(|err| format!("Task join failed: {err}"))?
+}
+
+#[tauri::command]
+pub fn get_port_launch_options(slug: String) -> Result<PortLaunchOptions, String> {
+    let roots = resolve_roots()?;
+    let settings = AppSettings::load(&roots)
+        .map_err(|error| format!("Could not load settings: {error}"))?;
+    let norm = ports::normalize_slug(&slug).unwrap_or(slug);
+    Ok(settings.launch_options.get(&norm).cloned().unwrap_or_default())
+}
+
+#[tauri::command]
+pub fn save_port_launch_options(
+    slug: String,
+    options: PortLaunchOptions,
+) -> Result<PortLaunchOptions, String> {
+    let roots = resolve_roots()?;
+    let mut settings = AppSettings::load(&roots)
+        .map_err(|error| format!("Could not load settings: {error}"))?;
+    let norm = ports::normalize_slug(&slug).unwrap_or(slug);
+    if options.is_empty() {
+        settings.launch_options.remove(&norm);
+    } else {
+        settings.launch_options.insert(norm, options.clone());
+    }
+    settings
+        .save(&roots)
+        .map_err(|error| format!("Could not save launch options: {error}"))?;
+    Ok(options)
+}
+
+#[tauri::command]
+pub fn load_port_keybinds(slug: String) -> Result<Vec<KeybindRow>, String> {
+    let roots = resolve_roots()?;
+    let port = ports::find_in_catalog(&roots, &slug)
+        .ok_or_else(|| format!("Unknown port slug: {slug}"))?;
+    let install_dir = roots
+        .port_install(&port.slug)
+        .ok_or_else(|| "Invalid port identifier.".to_string())?;
+    let settings_dir = config::find_port_settings_file(&install_dir)
+        .and_then(|p| p.parent().map(PathBuf::from))
+        .unwrap_or_else(|| install_dir.join("data"));
+    keybinds::load_keybinds(&settings_dir)
+}
+
+#[tauri::command]
+pub fn set_first_run_completed(completed: bool) -> Result<AppSettings, String> {
+    let roots = resolve_roots()?;
+    let mut settings = AppSettings::load(&roots)
+        .map_err(|error| format!("Could not load settings: {error}"))?;
+    settings.first_run_completed = completed;
+    let normalized = settings.normalize();
+    normalized
+        .save(&roots)
+        .map_err(|error| format!("Could not save settings: {error}"))?;
+    Ok(normalized)
+}
+
+#[tauri::command]
 pub fn scan_mods() -> Result<ModScanReport, String> {
     let roots = resolve_roots()?;
     let settings = AppSettings::load(&roots).unwrap_or_default();
@@ -566,12 +727,14 @@ pub fn launch_multiplayer_server(
     let (mp_env, _data_mp) =
         multiplayer::build_mp_launch_env(&roots, &port.slug, &connect_target, &mp_settings)?;
 
-    let running = runner::launch_port(
+    let launch_opts = settings.launch_options.get(&port.slug);
+    let running = runner::launch_port_with_options(
         &port,
         &roots,
         &game_folder,
         &settings.console_mode,
         &mp_env,
+        launch_opts,
     )
     .map_err(|err| err.message)?;
 

@@ -1,5 +1,5 @@
 use crate::config::AppSettings;
-use crate::paths::{APP_DATA_DIR, StationRoots, is_reparse_point, normalize_for_compare, path_has_link_component};
+use crate::paths::{StationRoots, is_reparse_point, normalize_for_compare, path_has_link_component};
 use crate::ports::{HIVE_CNF_SLUG, HIVE_VICTORY_SLUG};
 use crate::saves;
 use crate::sdk;
@@ -55,23 +55,23 @@ struct SaveSource {
 
 /// Runs on startup (or manually from Settings) for the current Windows user:
 /// 1. Ensures `%LOCALAPPDATA%\HiVE Station\` layout exists (works on standard non-admin accounts).
-/// 2. Self-installs the running executable into `%LOCALAPPDATA%\HiVE Station\bin\HiVE Station.exe`
-///    and creates a per-user Start Menu / Desktop shortcut (without requiring Admin).
-/// 3. Discovers ALL legacy saves (`HiveQueen\SharedSaves`, `HiveQueen\Ports\*\data\*\saves`,
+///    (Executable installation and `.lnk` shortcuts are now handled cleanly by the NSIS installer.)
+/// 2. Discovers ALL legacy saves (`HiveQueen\SharedSaves`, `HiveQueen\Ports\*\data\*\saves`,
 ///    `HiveQueen-Larp\data\*\saves`, `HiveQueenHub\SharedSaves`, and read-only `<Drive>\GTA 6 ORIGIN\SharedSaves`),
 ///    creates a full immutable safety backup, copies them into `%LOCALAPPDATA%\HiVE Station\saves\vault`
 ///    AND into the matching port's `data\<TITLE_ID>\saves\`, and verifies EVERY SINGLE FILE with SHA-256.
-/// 4. Migrates legacy `config.json` (`GameFolder`, `Language`), `settings.ini` (`F10`), and
+/// 3. Migrates legacy `config.json` (`GameFolder`, `Language`), `settings.ini` (`F10`), and
 ///    Authenticode-verified official SDK DLLs (`D3D12`, `dlss`, `streamline`, `fsr`).
-/// 5. ONLY if 100% of save copies passed SHA-256 verification with zero errors, safely removes
+/// 4. ONLY if 100% of save copies passed SHA-256 verification with zero errors, safely removes
 ///    the old launcher folders inside `%LOCALAPPDATA%` (`HiveQueen`, `HiveQueen-Larp`, `HiveQueenHub`)
-///    without ever touching user game folders, external workspaces, or junction targets.
+///    and stale legacy `HiveQueen*` shortcuts without ever touching user game folders, external
+///    workspaces, or junction targets.
 pub fn run_startup_install_and_migration(
     roots: &StationRoots,
     current_exe: Option<&Path>,
     local_app_data: &Path,
     read_only_seed_roots: &[PathBuf],
-    create_shortcuts: bool,
+    cleanup_legacy_shortcuts: bool,
 ) -> MigrationReport {
     let mut report = MigrationReport {
         ran_at_unix: unix_now(),
@@ -84,31 +84,8 @@ pub fn run_startup_install_and_migration(
         return report;
     }
 
-    // Step 1: Self-install executable into %LOCALAPPDATA%\HiVE Station\bin\HiVE Station.exe
-    if let Some(exe) = current_exe {
-        match self_install_executable(roots, exe) {
-            Ok((copied, target_path)) => {
-                report.self_installed = copied;
-                report.installed_exe_path = Some(target_path.clone());
-                if copied {
-                    report.notes.push(format!(
-                        "HiVE Station instalado em {}",
-                        target_path.display()
-                    ));
-                }
-                if create_shortcuts {
-                    let (created, removed) = sync_user_shortcuts(&target_path);
-                    report.shortcut_created = created;
-                    report.legacy_shortcuts_removed = removed;
-                }
-            }
-            Err(err) => {
-                report
-                    .notes
-                    .push(format!("Auto-instalação do executável adiada: {err}"));
-            }
-        }
-    }
+    // Record the currently running executable path (no self-copying; NSIS handles install & .lnk shortcuts).
+    report.installed_exe_path = current_exe.map(Path::to_path_buf);
 
     // Legacy directories strictly inside the current user's %LOCALAPPDATA% (eligible for cleanup AFTER verified migration)
     let legacy_wpf = local_app_data.join("HiveQueen");
@@ -248,6 +225,10 @@ pub fn run_startup_install_and_migration(
         }
     }
 
+    if cleanup_legacy_shortcuts && all_saves_verified {
+        report.legacy_shortcuts_removed = remove_legacy_shortcuts();
+    }
+
     // Persist migration report inside %LOCALAPPDATA%\HiVE Station\config\migration-report.json
     // Preserve a previous meaningful report if this startup had zero new migration activity.
     let report_path = roots.config().join("migration-report.json");
@@ -275,52 +256,6 @@ pub fn default_read_only_seed_roots() -> Vec<PathBuf> {
 pub fn load_last_migration_report(roots: &StationRoots) -> Option<MigrationReport> {
     let bytes = fs::read(roots.config().join("migration-report.json")).ok()?;
     serde_json::from_slice(&bytes).ok()
-}
-
-fn self_install_executable(roots: &StationRoots, current_exe: &Path) -> io::Result<(bool, PathBuf)> {
-    let target = roots.bin().join(INSTALLED_EXE_NAME);
-    if normalize_for_compare(current_exe) == normalize_for_compare(&target) {
-        return Ok((false, target));
-    }
-    if path_has_link_component(&target)? {
-        return Err(io::Error::new(
-            io::ErrorKind::PermissionDenied,
-            "refusing to self-install through a link/reparse point",
-        ));
-    }
-    if target.is_file() {
-        let cur_sha = security::sha256_file(current_exe)?;
-        let dst_sha = security::sha256_file(&target)?;
-        if cur_sha.eq_ignore_ascii_case(&dst_sha) {
-            return Ok((false, target));
-        }
-    }
-    fs::create_dir_all(roots.bin())?;
-    let tmp = roots.bin().join(format!("{INSTALLED_EXE_NAME}.tmp"));
-    fs::copy(current_exe, &tmp)?;
-    let src_sha = security::sha256_file(current_exe)?;
-    let tmp_sha = security::sha256_file(&tmp)?;
-    if !src_sha.eq_ignore_ascii_case(&tmp_sha) {
-        let _ = fs::remove_file(&tmp);
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "self-install SHA-256 verification failed",
-        ));
-    }
-    if target.exists() {
-        let prev = roots.bin().join(format!("{INSTALLED_EXE_NAME}.previous"));
-        let _ = fs::remove_file(&prev);
-        let _ = fs::rename(&target, &prev);
-        if let Err(err) = fs::rename(&tmp, &target) {
-            let _ = fs::rename(&prev, &target);
-            let _ = fs::remove_file(&tmp);
-            return Err(err);
-        }
-        let _ = fs::remove_file(&prev);
-    } else {
-        fs::rename(&tmp, &target)?;
-    }
-    Ok((true, target))
 }
 
 fn migrate_legacy_wpf_config(
@@ -582,10 +517,10 @@ fn is_safe_real_dir(path: &Path) -> bool {
         .is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink() && !is_reparse_point(&m))
 }
 
-/// Creates a per-user Start Menu shortcut for HiVE Station using pure Windows COM (IShellLinkW)
-/// or removes stale legacy `HiveQueen.lnk` shortcuts without invoking PowerShell or requesting Admin.
+/// Removes stale legacy `HiveQueen*` / `Hive Queen*` shortcuts from per-user Start Menu and Desktop folders.
+/// Never creates `.url` shortcuts or touches HiVE Station shortcuts managed by the NSIS installer.
 #[cfg(windows)]
-fn sync_user_shortcuts(installed_exe: &Path) -> (bool, Vec<PathBuf>) {
+fn remove_legacy_shortcuts() -> Vec<PathBuf> {
     let mut removed = Vec::new();
     let mut shortcut_dirs = Vec::new();
     if let Some(appdata) = std::env::var_os("APPDATA").map(PathBuf::from) {
@@ -606,7 +541,6 @@ fn sync_user_shortcuts(installed_exe: &Path) -> (bool, Vec<PathBuf>) {
         }
     }
 
-    // Remove ALL legacy HiveQueen shortcuts (including PT-BR "HiveQueen - Atalho.lnk" / "HiveQueen (2).lnk")
     for dir in &shortcut_dirs {
         if let Ok(entries) = fs::read_dir(dir) {
             for entry in entries.flatten() {
@@ -622,29 +556,12 @@ fn sync_user_shortcuts(installed_exe: &Path) -> (bool, Vec<PathBuf>) {
             }
         }
     }
-
-    // Create clean per-user .url launcher shortcuts in Start Menu AND Desktop pointing to
-    // %LOCALAPPDATA%\HiVE Station\bin\HiVE Station.exe (zero COM/PowerShell/Admin required).
-    let mut created = false;
-    let exe_str = installed_exe.display().to_string();
-    let encoded_url_path = exe_str.replace('\\', "/").replace(' ', "%20");
-    let content = format!(
-        "[InternetShortcut]\r\nURL=file:///{encoded_url_path}\r\nIconFile={exe_str}\r\nIconIndex=0\r\n"
-    );
-    for dir in &shortcut_dirs {
-        if dir.is_dir() {
-            let lnk = dir.join(format!("{APP_DATA_DIR}.url"));
-            if fs::write(&lnk, &content).is_ok() {
-                created = true;
-            }
-        }
-    }
-    (created, removed)
+    removed
 }
 
 #[cfg(not(windows))]
-fn sync_user_shortcuts(_installed_exe: &Path) -> (bool, Vec<PathBuf>) {
-    (false, Vec::new())
+fn remove_legacy_shortcuts() -> Vec<PathBuf> {
+    Vec::new()
 }
 
 fn unix_now() -> u64 {
@@ -733,7 +650,7 @@ mod tests {
         .unwrap();
         fs::write(fake_seed.join("SharedSaves").join("seed.sav"), b"seed-save").unwrap();
 
-        let roots = StationRoots::from_root(fake_local.join(APP_DATA_DIR));
+        let roots = StationRoots::from_root(fake_local.join(crate::paths::APP_DATA_DIR));
         let report = run_startup_install_and_migration(
             &roots,
             Some(&fake_download),
@@ -743,8 +660,10 @@ mod tests {
         );
 
         assert!(report.errors.is_empty(), "unexpected errors: {:?}", report.errors);
-        assert!(report.self_installed);
-        assert!(roots.bin().join(INSTALLED_EXE_NAME).is_file());
+        assert!(!report.self_installed);
+        assert!(!report.shortcut_created);
+        assert!(!roots.bin().join(INSTALLED_EXE_NAME).exists());
+        assert_eq!(report.installed_exe_path.as_deref(), Some(fake_download.as_path()));
         assert!(report.config_migrated);
         assert_eq!(report.saves_discovered, 4);
         assert_eq!(report.saves_sha256_verified, 4);

@@ -1,17 +1,21 @@
 import {
   CheckCircle2,
   Cpu,
+  Download,
   Droplets,
   FolderOpen,
   HardDrive,
   Hexagon,
   History,
+  Loader2,
+  RefreshCw,
   RotateCcw,
   ShieldCheck,
   Sparkles,
+  Wrench,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { stationApi } from '../api/station';
+import { isTauriDesktop, stationApi } from '../api/station';
 import type { Lang } from '../i18n/strings';
 import { t } from '../i18n/strings';
 import type {
@@ -19,10 +23,12 @@ import type {
   BootstrapState,
   GameFileIntegrity,
   HardwareRig,
+  PortableToolchainStatus,
   SaveBackupEntry,
   ScanReport,
   ThemeAccent,
   ThemeStyle,
+  UpdateCheckResult,
 } from '../types/station';
 
 type SettingsTab = 'appearance' | 'general' | 'security' | 'saves' | 'storage' | 'about';
@@ -32,6 +38,7 @@ interface SettingsPageProps {
   lang: Lang;
   onRefresh: () => Promise<void>;
   onSettingsUpdated: (settings: AppSettings) => void;
+  onOpenWizard?: () => void;
 }
 
 const ACCENTS: Array<{ id: ThemeAccent; color: string; label: string }> = [
@@ -47,14 +54,21 @@ export function SettingsPage({
   lang,
   onRefresh,
   onSettingsUpdated,
+  onOpenWizard,
 }: SettingsPageProps) {
   const copy = t(lang);
+  const pt = lang === 'pt-BR';
   const [tab, setTab] = useState<SettingsTab>('appearance');
   const [draft, setDraft] = useState<AppSettings>(state.settings);
   const [integrity, setIntegrity] = useState<GameFileIntegrity | null>(null);
   const [rig, setRig] = useState<HardwareRig | null>(null);
   const [inspectorReport, setInspectorReport] = useState<ScanReport | null>(null);
   const [backups, setBackups] = useState<SaveBackupEntry[]>([]);
+  const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [installingUpdate, setInstallingUpdate] = useState(false);
+  const [toolchain, setToolchain] = useState<PortableToolchainStatus | null>(null);
+  const [toolchainBusy, setToolchainBusy] = useState<'mingit' | 'rust' | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -69,6 +83,11 @@ export function SettingsPage({
         .listSaveBackups()
         .then(setBackups)
         .catch(() => setBackups([]));
+    } else if (tab === 'general' && isTauriDesktop()) {
+      stationApi
+        .inspectPortableToolchain()
+        .then(setToolchain)
+        .catch(() => setToolchain(null));
     }
   }, [tab]);
 
@@ -200,6 +219,93 @@ export function SettingsPage({
     }
   }
 
+  async function checkUpdatesManual() {
+    setCheckingUpdate(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const info = await stationApi.checkLauncherUpdates();
+      setUpdateInfo(info);
+      if (!info.hasUpdate) {
+        setNotice(
+          pt
+            ? `Você já está na versão mais recente (v${info.currentVersion}).`
+            : `You are already on the latest version (v${info.currentVersion}).`,
+        );
+      }
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setCheckingUpdate(false);
+    }
+  }
+
+  async function launchVerifiedUpdate() {
+    if (
+      !updateInfo?.installerUrl ||
+      !updateInfo.installerName ||
+      !updateInfo.expectedSha256
+    ) {
+      setError(
+        pt
+          ? 'Release sem instalador NSIS ou sem SHA256SUMS.txt verificado.'
+          : 'Release is missing an NSIS installer or verified SHA256SUMS.txt.',
+      );
+      return;
+    }
+    setInstallingUpdate(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const path = await stationApi.downloadAndLaunchUpdate(
+        updateInfo.installerUrl,
+        updateInfo.installerName,
+        updateInfo.expectedSha256,
+      );
+      setNotice(
+        pt
+          ? `Instalador verificado (SHA-256) iniciado: ${path}`
+          : `SHA-256 verified installer launched: ${path}`,
+      );
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setInstallingUpdate(false);
+    }
+  }
+
+  async function refreshToolchainStatus() {
+    if (!isTauriDesktop()) return;
+    try {
+      const tc = await stationApi.inspectPortableToolchain();
+      setToolchain(tc);
+    } catch (err) {
+      setError(String(err));
+    }
+  }
+
+  async function installTool(kind: 'mingit' | 'rust') {
+    setToolchainBusy(kind);
+    setError(null);
+    setNotice(null);
+    try {
+      const res =
+        kind === 'mingit'
+          ? await stationApi.installPortableMingit()
+          : await stationApi.installPortableRust();
+      await refreshToolchainStatus();
+      setNotice(
+        pt
+          ? `${res.tool} instalado com sucesso em ${res.installedPath}`
+          : `${res.tool} installed successfully at ${res.installedPath}`,
+      );
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setToolchainBusy(null);
+    }
+  }
+
   return (
     <div className="mx-auto max-w-5xl space-y-5 p-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -319,6 +425,7 @@ export function SettingsPage({
       )}
 
       {tab === 'general' && (
+        <div className="space-y-4">
         <div className="hive-panel space-y-5 rounded-3xl p-6">
           <div className="space-y-1.5">
             <label className="text-xs font-bold text-slate-200">{copy.languageLabel}</label>
@@ -428,6 +535,240 @@ export function SettingsPage({
               <div>RAM: {rig.ramGb} GB</div>
             </div>
           )}
+        </div>
+
+        {/* Manual Launcher Updates Card */}
+        <div className="hive-panel space-y-4 rounded-3xl p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <Download className="h-4 w-4 text-sky-400" />
+              <div>
+                <h2 className="text-sm font-bold text-white">
+                  {pt ? 'Atualizações do HiVE Station' : 'HiVE Station Updates'}
+                </h2>
+                <p className="text-[11px] text-slate-400">
+                  {pt
+                    ? `Versão atual: v${state.coreVersion} · Verificação 100% manual (zero auto-update silencioso).`
+                    : `Current version: v${state.coreVersion} · 100% manual check (zero silent auto-update).`}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={checkingUpdate || installingUpdate}
+              onClick={checkUpdatesManual}
+              className="inline-flex items-center gap-1.5 rounded-full border border-sky-400/40 bg-sky-500/15 px-4 py-2 text-xs font-bold text-sky-100 hover:bg-sky-500/25 disabled:opacity-45"
+            >
+              {checkingUpdate ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <RefreshCw className="h-3.5 w-3.5" />
+              )}
+              {pt ? 'Verificar atualizações' : 'Check for updates'}
+            </button>
+          </div>
+
+          {updateInfo && (
+            <div className="space-y-3 rounded-2xl border border-white/10 bg-black/35 p-4 text-xs text-slate-200">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="font-bold text-white">
+                  {updateInfo.hasUpdate
+                    ? pt
+                      ? `Nova versão disponível: v${updateInfo.latestVersion}`
+                      : `New version available: v${updateInfo.latestVersion}`
+                    : pt
+                      ? `Atualizado (v${updateInfo.currentVersion})`
+                      : `Up to date (v${updateInfo.currentVersion})`}
+                </div>
+                {updateInfo.hasUpdate &&
+                  updateInfo.installerUrl &&
+                  updateInfo.installerName &&
+                  updateInfo.expectedSha256 && (
+                    <button
+                      type="button"
+                      disabled={installingUpdate}
+                      onClick={launchVerifiedUpdate}
+                      className="accent-btn inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-extrabold disabled:opacity-50"
+                    >
+                      {installingUpdate ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <ShieldCheck className="h-3.5 w-3.5" />
+                      )}
+                      {pt ? 'Baixar & Atualizar (SHA-256)' : 'Download & Update (SHA-256)'}
+                    </button>
+                  )}
+              </div>
+              {updateInfo.expectedSha256 && (
+                <div className="truncate font-mono text-[10px] text-emerald-300">
+                  SHA-256: {updateInfo.expectedSha256}
+                </div>
+              )}
+              {updateInfo.releaseNotes && (
+                <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded-xl border border-white/10 bg-black/50 p-3 font-mono text-[11px] text-slate-300">
+                  {updateInfo.releaseNotes}
+                </pre>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Portable Toolchain (MinGit + Rust) Card */}
+        <div className="hive-panel space-y-4 rounded-3xl p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <Wrench className="h-4 w-4 text-amber-400" />
+              <div>
+                <h2 className="text-sm font-bold text-white">
+                  {pt ? 'Ferramentas & Toolchain (Git + Rust)' : 'Tools & Toolchain (Git + Rust)'}
+                </h2>
+                <p className="text-[11px] text-slate-400">
+                  {pt
+                    ? 'Instalação portátil sem Admin dentro de %LOCALAPPDATA%\\HiVE Station\\tools\\.'
+                    : 'Zero-Admin portable install inside %LOCALAPPDATA%\\HiVE Station\\tools\\.'}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={refreshToolchainStatus}
+              className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/8 px-3.5 py-1.5 text-xs font-semibold text-slate-200 hover:bg-white/15"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              {pt ? 'Atualizar status' : 'Refresh status'}
+            </button>
+          </div>
+
+          <div className="grid gap-3 md:grid-cols-2">
+            {/* Git / MinGit */}
+            <div className="flex flex-col justify-between gap-3 rounded-2xl border border-white/10 bg-black/30 p-4 text-xs">
+              <div className="space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-white">Git / MinGit</span>
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                      toolchain?.hasGit
+                        ? 'bg-emerald-500/20 text-emerald-300'
+                        : 'bg-amber-500/20 text-amber-300'
+                    }`}
+                  >
+                    {toolchain?.hasGit
+                      ? toolchain.gitIsPortable
+                        ? pt
+                          ? 'Portátil OK'
+                          : 'Portable OK'
+                        : 'OK'
+                      : pt
+                        ? 'Ausente'
+                        : 'Missing'}
+                  </span>
+                </div>
+                <div className="truncate font-mono text-[10px] text-slate-400">
+                  {toolchain?.gitPath ?? (pt ? 'Não encontrado' : 'Not detected')}
+                </div>
+              </div>
+              {!toolchain?.hasGit && (
+                <button
+                  type="button"
+                  disabled={toolchainBusy !== null}
+                  onClick={() => installTool('mingit')}
+                  className="accent-btn inline-flex items-center justify-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-bold disabled:opacity-50"
+                >
+                  {toolchainBusy === 'mingit' ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Download className="h-3.5 w-3.5" />
+                  )}
+                  {pt ? 'Instalar MinGit' : 'Install MinGit'}
+                </button>
+              )}
+            </div>
+
+            {/* Rust / Cargo */}
+            <div className="flex flex-col justify-between gap-3 rounded-2xl border border-white/10 bg-black/30 p-4 text-xs">
+              <div className="space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-white">Rust / Cargo</span>
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                      toolchain?.hasRust
+                        ? 'bg-emerald-500/20 text-emerald-300'
+                        : 'bg-amber-500/20 text-amber-300'
+                    }`}
+                  >
+                    {toolchain?.hasRust
+                      ? toolchain.rustIsPortable
+                        ? pt
+                          ? 'Portátil OK'
+                          : 'Portable OK'
+                        : 'OK'
+                      : pt
+                        ? 'Ausente'
+                        : 'Missing'}
+                  </span>
+                </div>
+                <div className="truncate font-mono text-[10px] text-slate-400">
+                  {toolchain?.cargoPath ?? (pt ? 'Não encontrado' : 'Not detected')}
+                </div>
+              </div>
+              {!toolchain?.hasRust && (
+                <button
+                  type="button"
+                  disabled={toolchainBusy !== null}
+                  onClick={() => installTool('rust')}
+                  className="accent-btn inline-flex items-center justify-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-bold disabled:opacity-50"
+                >
+                  {toolchainBusy === 'rust' ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Download className="h-3.5 w-3.5" />
+                  )}
+                  {pt ? 'Instalar Rust' : 'Install Rust'}
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-3 text-[11px] text-slate-300">
+            <span>
+              MSVC Linker:{' '}
+              <strong className={toolchain?.hasMsvc ? 'text-emerald-300' : 'text-amber-300'}>
+                {toolchain?.hasMsvc ? 'OK' : pt ? 'Ausente' : 'Missing'}
+              </strong>{' '}
+              · Windows SDK:{' '}
+              <strong className={toolchain?.hasWindowsSdk ? 'text-emerald-300' : 'text-amber-300'}>
+                {toolchain?.hasWindowsSdk ? 'OK' : pt ? 'Ausente' : 'Missing'}
+              </strong>
+            </span>
+          </div>
+        </div>
+
+        {/* Re-open First-Run Setup Wizard Card */}
+        {onOpenWizard && (
+          <div className="hive-panel flex flex-wrap items-center justify-between gap-3 rounded-3xl p-5">
+            <div className="flex items-center gap-2.5">
+              <Sparkles className="h-4 w-4 text-amber-300" />
+              <div>
+                <div className="text-sm font-bold text-white">
+                  {pt ? 'Assistente de Configuração Inicial' : 'First-Run Setup Wizard'}
+                </div>
+                <div className="text-[11px] text-slate-400">
+                  {pt
+                    ? 'Reabra o guia passo a passo para revisar pasta do jogo, SDKs e toolchain.'
+                    : 'Re-open the step-by-step guide to review game folder, SDKs, and toolchain.'}
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onOpenWizard}
+              className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/40 bg-amber-500/15 px-4 py-2 text-xs font-bold text-amber-100 hover:bg-amber-500/25"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              {pt ? 'Reabrir assistente' : 'Re-open wizard'}
+            </button>
+          </div>
+        )}
         </div>
       )}
 

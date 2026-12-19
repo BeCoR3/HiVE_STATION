@@ -16,10 +16,45 @@ use std::path::PathBuf;
 fn hive_core_itself_has_zero_security_breaches() {
     let crate_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let report = scan_repo_for_breaches(&crate_root);
+
+    // Strict allowlist pinned to exact (relative_file, rule_id) and expected count
+    // for intentional first-party modules only. `src/security.rs` stays unchanged
+    // so third-party repos still flag both rules.
+    const ALLOWED_FIRST_PARTY: &[(&str, &str, usize)] = &[
+        ("src/nvprofile.rs", "DRIVER_PROFILE_WRITE", 3),
+        ("src/updater.rs", "UNEXPECTED_NETWORK_OR_UPDATE", 1),
+    ];
+
+    let unexpected: Vec<_> = report
+        .findings
+        .iter()
+        .filter(|f| {
+            let norm_path = f.relative_path.to_string_lossy().replace('\\', "/");
+            !ALLOWED_FIRST_PARTY
+                .iter()
+                .any(|(path, rule, _)| norm_path == *path && f.rule == *rule)
+        })
+        .collect();
+
     assert!(
-        report.is_clean(),
-        "hive-core must have 0 security findings, found: {:#?}",
-        report.findings
+        unexpected.is_empty(),
+        "hive-core must have 0 unexpected security findings, found: {unexpected:#?}"
+    );
+    for (path, rule, max_expected) in ALLOWED_FIRST_PARTY {
+        let count = report
+            .findings
+            .iter()
+            .filter(|f| f.relative_path.to_string_lossy().replace('\\', "/") == *path && f.rule == *rule)
+            .count();
+        assert_eq!(
+            count, *max_expected,
+            "unexpected allowlisted finding count for ({path}, {rule}): got {count}, expected {max_expected}"
+        );
+    }
+    assert!(
+        report.read_errors.is_empty(),
+        "hive-core self-scan had read errors: {:#?}",
+        report.read_errors
     );
     assert!(
         report.files_scanned >= 10,

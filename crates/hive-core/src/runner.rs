@@ -1,7 +1,9 @@
 use crate::config;
+use crate::launch_options::{self, PortLaunchOptions};
 use crate::paths::{StationRoots, is_reparse_point, path_has_link_component};
 use crate::ports::{self, PortEntry};
 use crate::security::{self, BinaryVerifyOutcome, ScanReport};
+use crate::toolchain;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -87,8 +89,13 @@ fn apply_no_window(command: &mut Command) {
     }
 }
 
-fn build_git_command(ssl_override: Option<&str>, args: &[&str], cwd: Option<&Path>) -> Command {
-    let mut command = Command::new("git");
+fn build_git_command(
+    git_exe: &Path,
+    ssl_override: Option<&str>,
+    args: &[&str],
+    cwd: Option<&Path>,
+) -> Command {
+    let mut command = Command::new(git_exe);
     apply_no_window(&mut command);
     // Clear inherited credential helpers via CLI `-c` (NEVER via GIT_CONFIG_VALUE_0="",
     // because Windows deletes empty env vars and causes `git` to abort with exit code 128).
@@ -167,6 +174,13 @@ fn run_git_with_tls_fallback(
         Some("http.schannelCheckRevoke=false"),
     ];
 
+    let Some(git_exe) = toolchain::resolve_git_exe() else {
+        return Err(failure(
+            "[HIVE-MISSING-GIT] Git não encontrado neste PC. Use 'Instalar MinGit' (portátil, sem Admin) para clonar e atualizar repositórios.",
+            log.clone(),
+        ));
+    };
+
     let mut last_output: Option<Output> = None;
     for (idx, ssl_opt) in attempts.iter().enumerate() {
         if idx > 0 {
@@ -179,10 +193,12 @@ fn run_git_with_tls_fallback(
                 log.push(format!("[HIVE-NET] Retrying Git with -c {opt}..."));
             }
         }
-        let mut command = build_git_command(*ssl_opt, args, cwd);
+        let mut command = build_git_command(&git_exe, *ssl_opt, args, cwd);
         let output = command.output().map_err(|error| {
             failure(
-                format!("Git não pôde ser iniciado: {error}. Instale o Git for Windows e tente novamente."),
+                format!(
+                    "[HIVE-MISSING-GIT] Git não pôde ser iniciado: {error}. Use 'Instalar MinGit' (portátil, sem Admin) e tente novamente."
+                ),
                 log.clone(),
             )
         })?;
@@ -216,10 +232,18 @@ fn run_git(
     cwd: Option<&Path>,
     log: &mut Vec<String>,
 ) -> Result<String, RunnerError> {
-    let mut command = build_git_command(None, args, cwd);
+    let Some(git_exe) = toolchain::resolve_git_exe() else {
+        return Err(failure(
+            "[HIVE-MISSING-GIT] Git não encontrado neste PC. Use 'Instalar MinGit' (portátil, sem Admin) e tente novamente.",
+            log.clone(),
+        ));
+    };
+    let mut command = build_git_command(&git_exe, None, args, cwd);
     let output = command.output().map_err(|error| {
         failure(
-            format!("Git não pôde ser iniciado: {error}. Instale o Git for Windows e tente novamente."),
+            format!(
+                "[HIVE-MISSING-GIT] Git não pôde ser iniciado: {error}. Use 'Instalar MinGit' (portátil, sem Admin) e tente novamente."
+            ),
             log.clone(),
         )
     })?;
@@ -264,17 +288,13 @@ fn ensure_no_links(path: &Path) -> Result<(), RunnerError> {
 }
 
 pub fn has_cargo_toolchain() -> bool {
-    is_tool_available("cargo")
+    toolchain::resolve_cargo_exe().is_some()
 }
 
-fn is_tool_available(program: &str) -> bool {
-    let mut cmd = Command::new(program);
-    apply_no_window(&mut cmd);
-    cmd.arg("--version")
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|s| s.success())
+fn apply_portable_rust_env(command: &mut Command) {
+    for (key, value) in toolchain::portable_rust_env() {
+        command.env(key, value);
+    }
 }
 
 fn archive_zip_urls_for_git(git_url: &str) -> Vec<String> {
@@ -807,10 +827,10 @@ pub fn sync_source(
     ensure_no_links(&source)?;
     let mut log = vec![format!("Repository: {}", port.git_url)];
 
-    let has_git = is_tool_available("git");
+    let has_git = toolchain::resolve_git_exe().is_some();
     if !port.official_locked && !has_git {
         return Err(failure(
-            "Política de segurança HiVE: builds de terceiros nunca baixam arquivos .zip — exigem Git for Windows para clonar o repositório direto da fonte, auditar 100% dos arquivos e compilar localmente. (Para jogar sem Git/Rust, use uma build oficial HiVE EDITION.)",
+            "[HIVE-MISSING-GIT] Política de segurança HiVE: builds de terceiros nunca baixam arquivos .zip — exigem Git para clonar o repositório direto da fonte, auditar 100% dos arquivos e compilar localmente. Use o botão 'Instalar MinGit' (portátil, sem Admin) ou jogue uma build oficial HiVE EDITION.",
             log,
         ));
     }
@@ -983,15 +1003,24 @@ pub fn build_source(
     ensure_no_links(&install_dir)?;
 
     let mut log = vec![format!("Source: {}", source.display())];
-    let mut metadata_cmd = Command::new("cargo");
+    let Some(cargo_exe) = toolchain::resolve_cargo_exe() else {
+        return Err(failure(
+            "[HIVE-MISSING-CARGO] Rust/Cargo não encontrado neste PC. Use o botão 'Instalar Rust' (portátil, sem Admin) para compilar localmente.",
+            log,
+        ));
+    };
+    let mut metadata_cmd = Command::new(&cargo_exe);
     apply_no_window(&mut metadata_cmd);
+    apply_portable_rust_env(&mut metadata_cmd);
     let metadata_output = metadata_cmd
         .args(["metadata", "--format-version", "1", "--no-deps", "--offline"])
         .current_dir(source)
         .output()
         .map_err(|error| {
             failure(
-                format!("Cargo could not be started: {error}. Install the official Rust toolchain."),
+                format!(
+                    "[HIVE-MISSING-CARGO] Cargo could not be started: {error}. Install the official Rust toolchain."
+                ),
                 log.clone(),
             )
         })?;
@@ -1022,8 +1051,9 @@ pub fn build_source(
             log.clone(),
         )
     })?;
-    let mut build_cmd = Command::new("cargo");
+    let mut build_cmd = Command::new(&cargo_exe);
     apply_no_window(&mut build_cmd);
+    apply_portable_rust_env(&mut build_cmd);
     let output = build_cmd
         .args(["build", "--release", "--workspace"])
         .current_dir(source)
@@ -1032,7 +1062,7 @@ pub fn build_source(
         .output()
         .map_err(|error| {
             failure(
-                format!("Cargo could not be started: {error}."),
+                format!("[HIVE-MISSING-CARGO] Cargo could not be started: {error}."),
                 log.clone(),
             )
         })?;
@@ -1128,6 +1158,26 @@ pub fn build_launch_plan(
     console_mode: &str,
     first_run_env_overrides: &BTreeMap<String, String>,
 ) -> Result<LaunchPlan, RunnerError> {
+    build_launch_plan_with_options(
+        port,
+        roots,
+        game_folder,
+        console_mode,
+        first_run_env_overrides,
+        None,
+    )
+}
+
+/// Constructs a launch plan applying optional per-port `PortLaunchOptions`
+/// (HDR10, Turbo Shader Precompile, extra CLI args, and safe user env vars).
+pub fn build_launch_plan_with_options(
+    port: &PortEntry,
+    roots: &StationRoots,
+    game_folder: &Path,
+    console_mode: &str,
+    first_run_env_overrides: &BTreeMap<String, String>,
+    launch_options: Option<&PortLaunchOptions>,
+) -> Result<LaunchPlan, RunnerError> {
     ensure_port_allowed(port)?;
     let Some(install_dir) = roots.port_install(&port.slug) else {
         return Err(failure("Invalid port identifier.", Vec::new()));
@@ -1159,7 +1209,7 @@ pub fn build_launch_plan(
         "series-x"
     };
 
-    let args = if exe_name.contains("minixs") {
+    let mut args = if exe_name.contains("minixs") {
         vec![game_exe.to_string_lossy().to_string()]
     } else {
         vec![
@@ -1170,6 +1220,13 @@ pub fn build_launch_plan(
             "--execute".into(),
         ]
     };
+
+    if let Some(opts) = launch_options {
+        let extra = opts.extra_args.trim();
+        if !extra.is_empty() {
+            args.extend(split_extra_args(extra));
+        }
+    }
 
     let mut env_vars = BTreeMap::new();
     env_vars.insert("HIVEQUEEN_ORCHESTRATOR".into(), "1".into());
@@ -1203,6 +1260,27 @@ pub fn build_launch_plan(
         env_vars.insert("DARNER_SHADER_REPLACE".into(), s);
     }
 
+    // Apply per-port launch options (HDR10, Turbo Shader Precompile, and validated user env vars).
+    if let Some(opts) = launch_options {
+        if opts.hdr10 {
+            env_vars.insert("HIVE_HDR10".into(), "1".into());
+            env_vars.insert("BOGDY_HDR10".into(), "1".into());
+            env_vars.insert("LARP_HDR10".into(), "1".into());
+            env_vars.insert("DARNER_HDR10".into(), "1".into());
+        }
+        if opts.turbo_shader_precompile {
+            env_vars.insert("HIVE_TURBO_SHADER_PRECOMPILE".into(), "1".into());
+            env_vars.insert("BOGDY_SHADER_PRECOMPILE_TURBO".into(), "1".into());
+            env_vars.insert("LARP_SHADER_PRECOMPILE_TURBO".into(), "1".into());
+            env_vars.insert("DXVK_STATE_CACHE".into(), "1".into());
+        }
+        for (k, v) in launch_options::safe_env_entries(Some(opts)) {
+            if !v.contains(['\r', '\n', '\0']) {
+                env_vars.insert(k, v);
+            }
+        }
+    }
+
     let has_ini = config::has_existing_settings_ini(&install_dir);
     for (k, v) in first_run_env_overrides {
         if k.trim().is_empty() || v.contains(['\r', '\n', '\0']) {
@@ -1227,6 +1305,30 @@ pub fn build_launch_plan(
     })
 }
 
+fn split_extra_args(input: &str) -> Vec<String> {
+    let mut args = Vec::new();
+    let mut current = String::new();
+    let mut in_quotes = false;
+    for ch in input.chars() {
+        match ch {
+            '"' => {
+                in_quotes = !in_quotes;
+            }
+            c if c.is_whitespace() && !in_quotes => {
+                if !current.is_empty() {
+                    args.push(std::mem::take(&mut current));
+                }
+            }
+            '\0' => {}
+            c => current.push(c),
+        }
+    }
+    if !current.is_empty() {
+        args.push(current);
+    }
+    args
+}
+
 pub fn launch_port(
     port: &PortEntry,
     roots: &StationRoots,
@@ -1234,7 +1336,32 @@ pub fn launch_port(
     console_mode: &str,
     first_run_env_overrides: &BTreeMap<String, String>,
 ) -> Result<RunningPort, RunnerError> {
-    let plan = build_launch_plan(port, roots, game_folder, console_mode, first_run_env_overrides)?;
+    launch_port_with_options(
+        port,
+        roots,
+        game_folder,
+        console_mode,
+        first_run_env_overrides,
+        None,
+    )
+}
+
+pub fn launch_port_with_options(
+    port: &PortEntry,
+    roots: &StationRoots,
+    game_folder: &Path,
+    console_mode: &str,
+    first_run_env_overrides: &BTreeMap<String, String>,
+    launch_options: Option<&PortLaunchOptions>,
+) -> Result<RunningPort, RunnerError> {
+    let plan = build_launch_plan_with_options(
+        port,
+        roots,
+        game_folder,
+        console_mode,
+        first_run_env_overrides,
+        launch_options,
+    )?;
     let verification = security::verify_pinned_binary(
         &plan.executable,
         &format!("port:{}", port.slug),

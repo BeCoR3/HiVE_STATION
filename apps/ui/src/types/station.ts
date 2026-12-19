@@ -109,6 +109,81 @@ export interface PortRuntimeCard {
   manifestStatus: BinaryVerifyOutcome;
 }
 
+export interface SdkInstallResult {
+  sdkId: string;
+  destination: string;
+  files: VendorDllVerification[];
+  log: string[];
+}
+
+export interface NvExeProfileStatus {
+  exeName: string;
+  profileFound: boolean;
+  profileName: string;
+  shaderHeapMb: number | null;
+  message: string;
+}
+
+export interface NvProfileStatus {
+  nvidiaAvailable: boolean;
+  settingId: number;
+  targets: NvExeProfileStatus[];
+  message: string;
+}
+
+export interface NvProfileApplyResult {
+  ok: boolean;
+  nvidiaAvailable: boolean;
+  shaderHeapMb: number;
+  appliedTargets: string[];
+  needsAdmin: boolean;
+  message: string;
+}
+
+export interface PortableToolchainStatus {
+  hasGit: boolean;
+  gitPath: string | null;
+  gitIsPortable: boolean;
+  hasRust: boolean;
+  cargoPath: string | null;
+  rustIsPortable: boolean;
+  hasMsvc: boolean;
+  msvcPath: string | null;
+  hasWindowsSdk: boolean;
+  allReady: boolean;
+}
+
+export interface ToolchainInstallResult {
+  tool: string;
+  installedPath: string;
+  versionTag: string | null;
+  sha256: string | null;
+  log: string[];
+}
+
+export interface UpdateCheckResult {
+  currentVersion: string;
+  latestVersion: string;
+  hasUpdate: boolean;
+  releaseUrl: string;
+  releaseNotes: string;
+  installerUrl: string | null;
+  installerName: string | null;
+  expectedSha256: string | null;
+}
+
+export interface PortLaunchOptions {
+  extraArgs: string;
+  envVars: Record<string, string>;
+  hdr10: boolean;
+  turboShaderPrecompile: boolean;
+}
+
+export interface KeybindRow {
+  action: string;
+  keys: string[];
+}
+
 export interface AppSettings {
   schemaVersion: number;
   autoUpdate: boolean;
@@ -122,6 +197,8 @@ export interface AppSettings {
   portSourceOverrides: Record<string, string>;
   portInstalledRevisions: Record<string, string>;
   portSaveModes: Record<string, string>;
+  firstRunCompleted: boolean;
+  launchOptions: Record<string, PortLaunchOptions>;
 }
 
 export interface SettingValue {
