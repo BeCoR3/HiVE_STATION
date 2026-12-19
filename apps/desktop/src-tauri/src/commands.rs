@@ -227,12 +227,18 @@ pub async fn build_port(
         // If official HiVE EDITION and either source isn't cloned or Cargo isn't installed,
         // automatically install the SHA-256-verified pre-compiled Release (zero Git / zero Rust needed).
         let has_source = source_dir.join("Cargo.toml").is_file();
-        if port.official_locked && (!has_source || !runner::has_cargo_toolchain()) {
+        let has_cargo = runner::has_cargo_toolchain();
+        if port.official_locked && (!has_source || !has_cargo) {
             match runner::install_prebuilt_official_release(&port, &roots) {
                 Ok(out) => return Ok(out),
-                Err(prebuilt_err) if !has_source => return Err(prebuilt_err.message),
+                Err(prebuilt_err) if !has_source || !has_cargo => {
+                    return Err(format!(
+                        "{} (E o Rust/Cargo não está instalado neste PC para compilar localmente.)",
+                        prebuilt_err.message
+                    ));
+                }
                 Err(_) => {
-                    // Fall through to local compilation if source is present
+                    // Fall through to local compilation if source and cargo are present
                 }
             }
         }

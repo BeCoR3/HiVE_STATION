@@ -1111,10 +1111,7 @@ pub fn build_launch_plan(
         "series-x"
     };
 
-    let args = if exe_name.contains("victory")
-        || exe_name.contains("bogdy")
-        || exe_name.contains("minixs")
-    {
+    let args = if exe_name.contains("minixs") {
         vec![game_exe.to_string_lossy().to_string()]
     } else {
         vec![
@@ -1127,6 +1124,11 @@ pub fn build_launch_plan(
     };
 
     let mut env_vars = BTreeMap::new();
+    env_vars.insert("HIVEQUEEN_ORCHESTRATOR".into(), "1".into());
+    env_vars.insert("NO_COLOR".into(), "1".into());
+    env_vars.insert("BOGDY_GAME_DIR".into(), game_folder.to_string_lossy().into());
+    env_vars.insert("BOGDY_DATA_DIR".into(), data_dir.to_string_lossy().into());
+    env_vars.insert("BOGDY_CACHE_DIR".into(), cache_dir.to_string_lossy().into());
     env_vars.insert("LARP_GAME_DIR".into(), game_folder.to_string_lossy().into());
     env_vars.insert("LARP_DATA_DIR".into(), data_dir.to_string_lossy().into());
     env_vars.insert("LARP_CACHE_DIR".into(), cache_dir.to_string_lossy().into());
@@ -1138,18 +1140,33 @@ pub fn build_launch_plan(
     env_vars.insert("XCL_DEVICE_TYPE".into(), "anaconda".into());
 
     let shader_dir = install_dir.join("shader-replace");
-    if shader_dir.is_dir() {
-        let s = shader_dir.to_string_lossy().to_string();
+    let alt_shader_dir = install_dir.join("shaders").join("replace");
+    let resolved_shader_dir = if shader_dir.is_dir() {
+        Some(shader_dir)
+    } else if alt_shader_dir.is_dir() {
+        Some(alt_shader_dir)
+    } else {
+        None
+    };
+    if let Some(sd) = resolved_shader_dir {
+        let s = sd.to_string_lossy().to_string();
+        env_vars.insert("BOGDY_SHADER_REPLACE".into(), s.clone());
         env_vars.insert("LARP_SHADER_REPLACE".into(), s.clone());
         env_vars.insert("DARNER_SHADER_REPLACE".into(), s);
     }
 
     let has_ini = config::has_existing_settings_ini(&install_dir);
-    if !has_ini {
-        for (k, v) in first_run_env_overrides {
-            if !k.trim().is_empty() && !v.contains(['\r', '\n', '\0']) {
-                env_vars.insert(k.clone(), v.clone());
-            }
+    for (k, v) in first_run_env_overrides {
+        if k.trim().is_empty() || v.contains(['\r', '\n', '\0']) {
+            continue;
+        }
+        let is_always_applied = k.starts_with("HIVE_")
+            || k.starts_with("HIVEQUEEN_")
+            || k.starts_with("AMERICASM_")
+            || k == "BOGDY_DATA_DIR"
+            || k == "LARP_DATA_DIR";
+        if is_always_applied || !has_ini {
+            env_vars.insert(k.clone(), v.clone());
         }
     }
 
@@ -1251,13 +1268,31 @@ pub fn read_port_log_tail(roots: &StationRoots, slug: &str, max_lines: usize) ->
         Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(err) => return Err(err),
     };
-    let lines: Vec<String> = text.lines().map(str::to_string).collect();
+    let lines: Vec<String> = text.lines().map(strip_ansi_codes).collect();
     let keep = max_lines.min(1_000);
     if lines.len() > keep {
         Ok(lines[lines.len() - keep..].to_vec())
     } else {
         Ok(lines)
     }
+}
+
+fn strip_ansi_codes(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\x1b' && chars.peek() == Some(&'[') {
+            chars.next();
+            for next in chars.by_ref() {
+                if ('@'..='~').contains(&next) {
+                    break;
+                }
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
 }
 
 pub fn terminate_process_tree(pid: u32) -> io::Result<()> {
@@ -1433,21 +1468,29 @@ mod tests {
         let mut first_run_env = BTreeMap::new();
         first_run_env.insert("LARP_UPSCALER".into(), "dlss".into());
 
-        // Before settings.ini exists: first-run env vars ARE passed.
+        // Before settings.ini exists: first-run env vars ARE passed, and bogdy receives `run`.
         let plan_first =
             build_launch_plan(&port, &roots, &game_dir, "series-x", &first_run_env).unwrap();
         assert!(!plan_first.has_existing_settings_ini);
+        assert_eq!(plan_first.args.first().map(String::as_str), Some("run"));
+        assert!(plan_first.args.iter().any(|a| a == "--execute"));
+        assert_eq!(
+            plan_first.env_vars.get("HIVEQUEEN_ORCHESTRATOR").map(String::as_str),
+            Some("1")
+        );
         assert_eq!(plan_first.env_vars.get("LARP_UPSCALER").map(String::as_str), Some("dlss"));
 
-        // After F10 creates settings.ini: env overrides are NOT passed so F10 stays in control.
+        // After F10 creates settings.ini: graphics overrides are NOT passed, but MP/orchestration overrides ARE.
         let title_dir = install.join("data").join("545408A7");
         fs::create_dir_all(&title_dir).unwrap();
         fs::write(title_dir.join("settings.ini"), "[picture]\nupscaler = fsr\n").unwrap();
+        first_run_env.insert("AMERICASM_MP".into(), "1".into());
 
         let plan_after =
             build_launch_plan(&port, &roots, &game_dir, "series-x", &first_run_env).unwrap();
         assert!(plan_after.has_existing_settings_ini);
         assert!(!plan_after.env_vars.contains_key("LARP_UPSCALER"));
+        assert_eq!(plan_after.env_vars.get("AMERICASM_MP").map(String::as_str), Some("1"));
 
         let _ = fs::remove_dir_all(&dir);
     }
