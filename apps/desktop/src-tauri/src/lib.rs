@@ -2,71 +2,48 @@ mod commands;
 
 use hive_core::{
     migration,
-    paths::{self, StationRoots},
+    paths::{self, APP_DATA_DIR, StationRoots, is_reparse_point, path_has_link_component},
 };
-use std::path::{Path, PathBuf};
+use std::fs;
+use std::path::PathBuf;
 
-fn can_write_dir(dir: &Path) -> bool {
-    if std::fs::create_dir_all(dir).is_err() {
-        return false;
+/// Resolves a private Edge WebView2 user-data folder strictly inside the interactive desktop
+/// user's `%LOCALAPPDATA%\HiVE Station`, using separate profiles for elevated vs normal runs.
+/// Never honors inherited `WEBVIEW2_USER_DATA_FOLDER`, `%PUBLIC%`, or `%TEMP%` fallbacks.
+fn resolve_webview2_data_dir() -> Option<PathBuf> {
+    let elevated = paths::is_current_process_elevated();
+    let local_app_data = paths::resolve_trusted_local_app_data()?;
+    let dir = local_app_data
+        .join(APP_DATA_DIR)
+        .join(if elevated { "webview-admin" } else { "webview" });
+    if path_has_link_component(&dir).ok()? {
+        return None;
     }
-    let probe = dir.join(format!(".hive_wv2_probe_{}", std::process::id()));
-    let ok = std::fs::write(&probe, b"ok").is_ok();
-    let _ = std::fs::remove_file(&probe);
-    ok
+    fs::create_dir_all(&dir).ok()?;
+    if path_has_link_component(&dir).ok()? {
+        return None;
+    }
+    let metadata = fs::symlink_metadata(&dir).ok()?;
+    if metadata.file_type().is_symlink() || is_reparse_point(&metadata) || !metadata.is_dir() {
+        return None;
+    }
+    Some(dir)
 }
 
-/// Resolves an Edge WebView2 user-data folder that is readable and writable by BOTH the Tauri host
-/// process and Edge WebView2's de-elevated child process (`msedgewebview2.exe`, which Windows spawns
-/// under the interactive desktop shell user even when the parent process is elevated via UAC).
-fn resolve_webview2_data_dir(roots: Option<&StationRoots>) -> Option<PathBuf> {
-    if let Some(explicit) = std::env::var_os("WEBVIEW2_USER_DATA_FOLDER").map(PathBuf::from)
-        && !explicit.as_os_str().is_empty()
-        && can_write_dir(&explicit)
-    {
-        return Some(explicit);
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    // Never trust an inherited override for the WebView2 profile location.
+    unsafe {
+        std::env::remove_var("WEBVIEW2_USER_DATA_FOLDER");
     }
-
-    let elevated = paths::is_current_process_elevated();
-    let mut candidates = Vec::new();
-
-    if let Some(r) = roots {
-        // Use separate sub-profiles for elevated vs normal runs so elevated file ACLs never lock
-        // subsequent normal launches, while staying inside the interactive desktop user's folder
-        // where both the desktop user and Administrators hold inherited Full Control.
-        if elevated {
-            candidates.push(r.root.join("webview-admin"));
-        } else {
-            candidates.push(r.root.join("webview"));
-        }
-    }
-
-    if elevated {
-        if let Some(public_dir) = std::env::var_os("PUBLIC").map(PathBuf::from) {
-            candidates.push(public_dir.join("HiVE-Station-WebView2"));
-        } else {
-            candidates.push(PathBuf::from(r"C:\Users\Public\HiVE-Station-WebView2"));
-        }
-    }
-
-    candidates.push(
-        std::env::temp_dir().join(format!("HiVE-Station-WebView2-{}", std::process::id())),
-    );
-
-    let chosen = candidates.into_iter().find(|dir| can_write_dir(dir));
-    if let Some(ref dir) = chosen {
+    let roots = StationRoots::from_environment();
+    let webview_data_dir = resolve_webview2_data_dir();
+    if let Some(ref dir) = webview_data_dir {
         // Safe: runs strictly single-threaded at process startup before Tauri/WebView2 initializes.
         unsafe {
             std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", dir);
         }
     }
-    chosen
-}
-
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
-pub fn run() {
-    let roots = StationRoots::from_environment();
-    let webview_data_dir = resolve_webview2_data_dir(roots.as_ref());
 
     if let Some(ref roots) = roots {
         let _ = roots.ensure_layout();

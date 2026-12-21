@@ -9,7 +9,7 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fs;
 use std::io;
-use std::net::{TcpStream, ToSocketAddrs};
+use std::net::{IpAddr, TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -69,12 +69,8 @@ impl MpSettings {
         {
             self.preferred_host_slug = HIVE_VICTORY_SLUG.to_string();
         }
-        let url = self.masterlist_url.trim().trim_end_matches('/');
-        if !url.starts_with("https://") || url.contains(['\r', '\n', ' ']) {
-            self.masterlist_url = DEFAULT_MP_MASTERLIST_URL.to_string();
-        } else {
-            self.masterlist_url = url.to_string();
-        }
+        self.masterlist_url = validate_masterlist_url(&self.masterlist_url)
+            .unwrap_or_else(|_| DEFAULT_MP_MASTERLIST_URL.to_string());
         self.favorites.sort();
         self.favorites.dedup();
         self.favorites.truncate(64);
@@ -204,6 +200,119 @@ pub fn validate_connect_target(raw: &str) -> Result<String, String> {
     } else {
         Ok(format!("{stripped}:30120"))
     }
+}
+
+/// Accepts only the official AmericasM masterlist origin (HTTPS, no path/query/userinfo/port).
+pub fn validate_masterlist_url(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    let cleaned = trimmed.trim_end_matches('/');
+    if cleaned.is_empty() || cleaned.len() > 200 {
+        return Err("URL da masterlist inválida.".into());
+    }
+    if cleaned
+        .chars()
+        .any(|c| c.is_control() || c.is_whitespace())
+    {
+        return Err("URL da masterlist inválida.".into());
+    }
+    let Some(rest) = cleaned.strip_prefix("https://") else {
+        return Err("URL da masterlist deve usar HTTPS da AmericasM oficial.".into());
+    };
+    if rest.contains(['/', ':', '@', '\\', '?', '#']) {
+        return Err("URL da masterlist fora do host oficial americasm.tech.".into());
+    }
+    let host = rest.to_ascii_lowercase();
+    if host != "americasm.tech" && host != "www.americasm.tech" {
+        return Err("URL da masterlist fora do host oficial americasm.tech.".into());
+    }
+    Ok(format!("https://{host}"))
+}
+
+fn is_public_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => {
+            let o = v4.octets();
+            !(v4.is_loopback()
+                || v4.is_private()
+                || v4.is_link_local()
+                || v4.is_broadcast()
+                || v4.is_documentation()
+                || v4.is_unspecified()
+                || v4.is_multicast()
+                || o[0] == 0
+                || (o[0] == 100 && (64..=127).contains(&o[1]))
+                || (o[0] == 192 && o[1] == 0 && (o[2] == 0 || o[2] == 2))
+                || (o[0] == 198 && (o[1] == 18 || o[1] == 19))
+                || (o[0] == 198 && o[1] == 51 && o[2] == 100)
+                || (o[0] == 203 && o[1] == 0 && o[2] == 113)
+                || o[0] >= 240)
+        }
+        IpAddr::V6(v6) => {
+            let o = v6.octets();
+            let is_mapped = o[..10].iter().all(|b| *b == 0) && o[10] == 0xff && o[11] == 0xff;
+            if is_mapped {
+                return is_public_ip(IpAddr::V4(std::net::Ipv4Addr::new(o[12], o[13], o[14], o[15])));
+            }
+            let is_loopback_or_unspec = o[..15].iter().all(|b| *b == 0) && (o[15] == 0 || o[15] == 1);
+            let is_multicast = o[0] == 0xff;
+            let is_link_local = o[0] == 0xfe && (o[1] & 0xc0) == 0x80;
+            let is_unique_local = (o[0] & 0xfe) == 0xfc;
+            let is_doc = o[0] == 0x20 && o[1] == 0x01 && o[2] == 0x0d && o[3] == 0xb8;
+            let is_v4compat = o[..12].iter().all(|b| *b == 0);
+            !(is_loopback_or_unspec
+                || is_multicast
+                || is_link_local
+                || is_unique_local
+                || is_doc
+                || is_v4compat)
+        }
+    }
+}
+
+fn validate_mp_source_dir(roots: &StationRoots, source_dir: &Path) -> Result<PathBuf, String> {
+    if !source_dir.is_absolute() {
+        return Err("Pasta fonte do cliente MP deve ser absoluta.".into());
+    }
+    if path_has_link_component(source_dir).unwrap_or(true) {
+        return Err("Pasta fonte do cliente MP contém link simbólico/reparse point.".into());
+    }
+    let meta = fs::symlink_metadata(source_dir)
+        .map_err(|e| format!("Pasta fonte do cliente MP inacessível: {e}"))?;
+    if !meta.is_dir() || meta.file_type().is_symlink() || is_reparse_point(&meta) {
+        return Err("Pasta fonte do cliente MP precisa ser um diretório real.".into());
+    }
+    let canonical = source_dir
+        .canonicalize()
+        .map_err(|e| format!("Falha ao canonicalizar pasta fonte MP: {e}"))?;
+    let managed_root = roots
+        .root
+        .canonicalize()
+        .unwrap_or_else(|_| roots.root.clone());
+    let discovered = discover_local_hardened_source().and_then(|p| p.canonicalize().ok());
+    let allowed = canonical.starts_with(&managed_root)
+        || discovered.as_deref() == Some(canonical.as_path());
+    if !allowed {
+        return Err(
+            "Pasta fonte do cliente MP fora dos locais permitidos (HiVEEdition_AmericasM auditada)."
+                .into(),
+        );
+    }
+    let manifest = canonical
+        .join("crates")
+        .join("americasm-client-asi")
+        .join("Cargo.toml");
+    if path_has_link_component(&manifest).unwrap_or(true) {
+        return Err("Manifesto do cliente MP contém link simbólico/reparse point.".into());
+    }
+    let manifest_meta = fs::symlink_metadata(&manifest)
+        .map_err(|e| format!("Manifesto do cliente MP ausente: {e}"))?;
+    if !manifest_meta.is_file()
+        || manifest_meta.file_type().is_symlink()
+        || is_reparse_point(&manifest_meta)
+    {
+        return Err("Manifesto do cliente MP inválido.".into());
+    }
+    Ok(canonical)
 }
 
 pub fn discover_local_hardened_source() -> Option<PathBuf> {
@@ -445,6 +554,8 @@ fn download_hardened_client_from_github(roots: &StationRoots) -> Result<MpClient
 }
 
 fn install_from_local_source(roots: &StationRoots, source_dir: &Path) -> Result<MpClientStatus, String> {
+    let source_dir = validate_mp_source_dir(roots, source_dir)?;
+    let source_dir = source_dir.as_path();
     let built_dll = source_dir
         .join("target")
         .join("release")
@@ -661,16 +772,8 @@ pub fn fetch_servers_manual(
     roots: &StationRoots,
     masterlist_base_url: &str,
 ) -> Result<MpServerListSnapshot, String> {
-    let base = masterlist_base_url.trim().trim_end_matches('/');
-    if !base.starts_with("https://") || base.contains(['\r', '\n', ' ']) {
-        return Err("URL da masterlist deve usar HTTPS válido.".into());
-    }
-    let host = base
-        .trim_start_matches("https://")
-        .split('/')
-        .next()
-        .filter(|h| !h.is_empty())
-        .ok_or_else(|| "Host da masterlist inválido.".to_string())?;
+    let base = validate_masterlist_url(masterlist_base_url)?;
+    let host = base.trim_start_matches("https://");
 
     let body = winhttp_get_https(host, "/v1/servers")
         .or_else(|_| winhttp_get_https(host, "/api/v1/servers"))?;
@@ -830,7 +933,30 @@ pub fn ping_server_endpoint(raw_endpoint: &str) -> MpPingResult {
         };
     }
 
-    let Ok(mut addrs) = target.to_socket_addrs() else {
+    let Some((host, _port)) = target.rsplit_once(':') else {
+        return MpPingResult {
+            endpoint: target,
+            reachable: false,
+            rtt_ms: None,
+            note: "Endereço de servidor inválido para sondagem.".into(),
+        };
+    };
+    let lower_host = host.to_ascii_lowercase();
+    if lower_host == "localhost"
+        || lower_host.ends_with(".localhost")
+        || lower_host.ends_with(".local")
+        || lower_host == "0.0.0.0"
+        || lower_host == "::"
+        || lower_host == "::1"
+    {
+        return MpPingResult {
+            endpoint: target,
+            reachable: false,
+            rtt_ms: None,
+            note: "Sondagem bloqueada para endereços locais/internos.".into(),
+        };
+    }
+    let Ok(addrs) = target.to_socket_addrs() else {
         return MpPingResult {
             endpoint: target,
             reachable: false,
@@ -838,12 +964,12 @@ pub fn ping_server_endpoint(raw_endpoint: &str) -> MpPingResult {
             note: "Não foi possível resolver o endereço DNS do servidor.".into(),
         };
     };
-    let Some(sock_addr) = addrs.next() else {
+    let Some(sock_addr) = addrs.into_iter().find(|addr| is_public_ip(addr.ip())) else {
         return MpPingResult {
             endpoint: target,
             reachable: false,
             rtt_ms: None,
-            note: "Nenhum endereço IP retornado pelo DNS.".into(),
+            note: "Sondagem bloqueada: o servidor resolve para IP privado/local.".into(),
         };
     };
 

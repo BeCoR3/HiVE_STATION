@@ -485,6 +485,28 @@ pub fn check_toolchain() -> ToolchainReport {
     diagnostics::check_toolchain()
 }
 
+fn validate_user_directory(raw: &str, label: &str) -> Result<PathBuf, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 1024 || trimmed.contains('\0') {
+        return Err(format!("{label}: caminho inválido."));
+    }
+    let path = PathBuf::from(trimmed);
+    if !path.is_absolute() {
+        return Err(format!("{label}: informe um caminho absoluto."));
+    }
+    if paths::path_has_link_component(&path).unwrap_or(true) {
+        return Err(format!(
+            "{label}: caminho contém link simbólico/reparse point."
+        ));
+    }
+    let meta = std::fs::symlink_metadata(&path)
+        .map_err(|e| format!("{label}: pasta inacessível ({e})."))?;
+    if !meta.is_dir() || meta.file_type().is_symlink() || paths::is_reparse_point(&meta) {
+        return Err(format!("{label}: informe uma pasta real."));
+    }
+    Ok(path)
+}
+
 /// Syncs official vendor-signed SDK DLLs into `<port_install>/<subfolder>` from a user-selected
 /// folder or existing verified local installation (e.g. legacy `%LOCALAPPDATA%\HiveQueen` installs),
 /// rejecting any DLL without valid Microsoft/NVIDIA/AMD Authenticode signature.
@@ -507,9 +529,10 @@ pub fn sync_official_sdk(
         .map_err(|error| format!("Could not create port runtime folder: {error}"))?;
 
     if let Some(explicit) = source_root.filter(|s| !s.trim().is_empty()) {
+        let explicit_path = validate_user_directory(&explicit, "Pasta do SDK")?;
         let verified = sdk::sync_verified_sdk_from_local_cache(
             &sdk_id,
-            &PathBuf::from(explicit.trim()),
+            &explicit_path,
             &target_dir,
         )
         .map_err(|error| format!("SDK verification/copy failed: {error}"))?;
@@ -665,16 +688,10 @@ pub async fn check_launcher_updates() -> Result<UpdateCheckResult, String> {
 }
 
 #[tauri::command]
-pub async fn download_and_launch_update(
-    installer_url: String,
-    installer_name: String,
-    expected_sha256: String,
-) -> Result<PathBuf, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        updater::download_and_launch_update(&installer_url, &installer_name, &expected_sha256)
-    })
-    .await
-    .map_err(|err| format!("Task join failed: {err}"))?
+pub async fn download_and_launch_update() -> Result<PathBuf, String> {
+    tauri::async_runtime::spawn_blocking(updater::download_and_launch_update)
+        .await
+        .map_err(|err| format!("Task join failed: {err}"))?
 }
 
 #[tauri::command]
@@ -823,10 +840,12 @@ pub async fn prepare_multiplayer_client(
 ) -> Result<MpClientStatus, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let roots = resolve_roots()?;
-        let override_path = source_dir
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-            .map(PathBuf::from);
+        let override_path = match source_dir {
+            Some(raw) if !raw.trim().is_empty() => {
+                Some(validate_user_directory(&raw, "Pasta fonte do cliente MP")?)
+            }
+            _ => None,
+        };
         multiplayer::build_and_install_hardened_client(&roots, override_path.as_deref())
     })
     .await
@@ -890,7 +909,7 @@ pub fn run_install_and_migration() -> Result<MigrationReport, String> {
 #[tauri::command]
 pub fn import_legacy_saves(legacy_dir: String) -> Result<SyncSummary, String> {
     let roots = resolve_roots()?;
-    let path = PathBuf::from(legacy_dir.trim());
+    let path = validate_user_directory(&legacy_dir, "Pasta de saves antigos")?;
     saves::import_legacy_saves_readonly(&roots, &path)
         .map_err(|error| format!("Could not import legacy saves: {error}"))
 }
@@ -900,7 +919,7 @@ pub fn verify_game_integrity(
     game_folder: String,
     trusted_sha256: Option<String>,
 ) -> Result<GameFileIntegrity, String> {
-    let folder = PathBuf::from(game_folder.trim());
+    let folder = validate_user_directory(&game_folder, "Pasta do jogo")?;
     game_verify::inspect_game_executable(&folder, trusted_sha256.as_deref())
         .map_err(|error| format!("Could not hash game executable: {error}"))
 }
@@ -952,17 +971,44 @@ pub fn open_managed_folder(target: String, slug: Option<String>) -> Result<(), S
     }
 }
 
+fn validate_external_repo_url(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    let cleaned = trimmed.strip_suffix(".git").unwrap_or(trimmed);
+    if cleaned.len() > 2048
+        || cleaned
+            .chars()
+            .any(|c| c.is_control() || c.is_ascii_whitespace())
+        || cleaned.contains(['"', '\'', '&', '|', ';', '`', '\\'])
+    {
+        return None;
+    }
+    let rest = cleaned.strip_prefix("https://")?;
+    let authority_end = rest.find(|c| matches!(c, '/' | '?' | '#')).unwrap_or(rest.len());
+    let authority = &rest[..authority_end];
+    if authority.is_empty() || authority.contains('@') || authority.contains(':') {
+        return None;
+    }
+    let host = authority.to_ascii_lowercase();
+    if !matches!(
+        host.as_str(),
+        "codeberg.org" | "github.com" | "portwatch-vi.xyz" | "www.portwatch-vi.xyz"
+    ) {
+        return None;
+    }
+    let suffix = &rest[authority_end..];
+    if !suffix.is_empty() && !suffix.starts_with('/') {
+        return None;
+    }
+    Some(cleaned.to_string())
+}
+
 /// Safely opens an official HTTPS repository URL (`codeberg.org`, `github.com`, `portwatch-vi.xyz`)
 /// in the user's default browser without invoking cmd/PowerShell.
 #[tauri::command]
 pub fn open_external_repo_url(url: String) -> Result<(), String> {
-    let trimmed = url.trim().trim_end_matches(".git");
-    let allowed = trimmed.starts_with("https://codeberg.org/")
-        || trimmed.starts_with("https://github.com/")
-        || trimmed.starts_with("https://portwatch-vi.xyz");
-    if !allowed || trimmed.contains(['\r', '\n', ' ', '"', '\'', '&', '|', ';', '`']) {
+    let Some(trimmed) = validate_external_repo_url(&url) else {
         return Err("URL externa não permitida pela política de segurança.".into());
-    }
+    };
     #[cfg(windows)]
     {
         Command::new("explorer.exe")

@@ -7,11 +7,12 @@ use crate::security::{self, BinaryVerifyOutcome, ScanReport};
 use crate::toolchain;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
+use std::sync::{Mutex, OnceLock};
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 
@@ -546,6 +547,7 @@ fn extract_zip_native_tar(zip_path: &Path, dest_dir: &Path, strip_top: bool) -> 
         .map_err(|e| format!("Não foi possível criar pasta de extração: {e}"))?;
     let sys_root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_string());
     let tar_exe = PathBuf::from(sys_root).join("System32").join("tar.exe");
+    sdk::validate_archive_entries(&tar_exe, zip_path, CREATE_NO_WINDOW)?;
     let mut cmd = Command::new(&tar_exe);
     apply_no_window(&mut cmd);
     cmd.arg("-xf").arg(zip_path).arg("-C").arg(dest_dir);
@@ -563,6 +565,7 @@ fn extract_zip_native_tar(zip_path: &Path, dest_dir: &Path, strip_top: bool) -> 
             stderr.trim()
         ));
     }
+    sdk::verify_extracted_tree(dest_dir)?;
     Ok(())
 }
 
@@ -1917,6 +1920,7 @@ pub fn launch_port_with_options(
     let mut child = command
         .spawn()
         .map_err(|e| failure(format!("Could not start port: {e}"), Vec::new()))?;
+    track_launched_pid(child.id());
 
     // Probe the first ~900ms so immediate startup failures (missing shaders, missing DLLs,
     // invalid GTA VI exe, driver errors) are caught and reported instead of leaving a dead PID.
@@ -2313,8 +2317,36 @@ fn strip_ansi_codes(input: &str) -> String {
     out
 }
 
-/// Fast zero-subprocess probe checking if a Windows process PID is still alive.
+fn tracked_pids() -> &'static Mutex<BTreeSet<u32>> {
+    static PIDS: OnceLock<Mutex<BTreeSet<u32>>> = OnceLock::new();
+    PIDS.get_or_init(|| Mutex::new(BTreeSet::new()))
+}
+
+fn track_launched_pid(pid: u32) {
+    if pid == 0 {
+        return;
+    }
+    if let Ok(mut pids) = tracked_pids().lock() {
+        pids.insert(pid);
+    }
+}
+
+fn is_tracked_pid(pid: u32) -> bool {
+    if pid == 0 {
+        return false;
+    }
+    tracked_pids()
+        .lock()
+        .map(|pids| pids.contains(&pid))
+        .unwrap_or(false)
+}
+
+/// Fast zero-subprocess probe checking if a Windows process PID launched by this app is still alive.
+/// Arbitrary system PIDs are always rejected (`false`).
 pub fn is_process_running(pid: u32) -> bool {
+    if !is_tracked_pid(pid) {
+        return false;
+    }
     if pid == 0 {
         return false;
     }
@@ -2335,16 +2367,21 @@ pub fn is_process_running(pid: u32) -> bool {
             fn CloseHandle(handle: *mut c_void) -> i32;
         }
 
-        unsafe {
+        let alive = unsafe {
             let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
             if handle.is_null() {
-                return false;
+                false
+            } else {
+                let mut exit_code: u32 = 0;
+                let ok = GetExitCodeProcess(handle, &mut exit_code);
+                let _ = CloseHandle(handle);
+                ok != 0 && exit_code == STILL_ACTIVE
             }
-            let mut exit_code: u32 = 0;
-            let ok = GetExitCodeProcess(handle, &mut exit_code);
-            let _ = CloseHandle(handle);
-            ok != 0 && exit_code == STILL_ACTIVE
+        };
+        if !alive && let Ok(mut pids) = tracked_pids().lock() {
+            pids.remove(&pid);
         }
+        alive
     }
     #[cfg(not(windows))]
     {
@@ -2353,6 +2390,12 @@ pub fn is_process_running(pid: u32) -> bool {
 }
 
 pub fn terminate_process_tree(pid: u32) -> io::Result<()> {
+    if !is_tracked_pid(pid) {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "PID nao pertence a uma build lancada pelo HiVE Station.",
+        ));
+    }
     #[cfg(windows)]
     {
         let mut cmd = Command::new("taskkill");
@@ -2361,6 +2404,9 @@ pub fn terminate_process_tree(pid: u32) -> io::Result<()> {
             .args(["/PID", &pid.to_string(), "/T", "/F"])
             .output()?;
         if output.status.success() {
+            if let Ok(mut pids) = tracked_pids().lock() {
+                pids.remove(&pid);
+            }
             Ok(())
         } else {
             Err(io::Error::other(

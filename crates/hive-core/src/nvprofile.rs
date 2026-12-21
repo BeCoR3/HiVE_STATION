@@ -141,7 +141,7 @@ pub fn remove_all_profiles() -> NvProfileApplyResult {
 
 /// Tries applying Shader Heap (`0x001ABC0F`) directly; if the NVIDIA driver requires elevation
 /// (`-137`, `-170`, or `-1`), launches a headless UAC-elevated helper of this same executable
-/// (`--apply-nvprofile <MB> --result <tmp_json>`).
+/// (`--apply-nvprofile <MB>`; result returns strictly via process exit code, never a temp file).
 pub fn apply_profile_with_uac(megabytes: u32) -> NvProfileApplyResult {
     let direct = apply_profile(megabytes);
     if direct.ok || !direct.needs_admin {
@@ -492,13 +492,27 @@ mod imp {
         shader_heap_mb: u32,
     ) -> NvProfileApplyResult {
         use std::ffi::c_void;
-        use std::fs;
         use std::ptr::{null, null_mut};
 
         const SEE_MASK_NOCLOSEPROCESS: u32 = 0x0000_0040;
         const SW_HIDE: i32 = 0;
         const ERROR_CANCELLED: u32 = 1223;
+        const WAIT_OBJECT_0: u32 = 0x0000_0000;
         const WAIT_TIMEOUT: u32 = 0x0000_0102;
+
+        let is_remove = mode_arg == "--remove-nvprofile";
+        let is_apply = mode_arg == format!("--apply-nvprofile {shader_heap_mb}")
+            && (256..=4096).contains(&shader_heap_mb);
+        if !is_remove && !is_apply {
+            return NvProfileApplyResult {
+                ok: false,
+                nvidia_available: true,
+                shader_heap_mb,
+                applied_targets: Vec::new(),
+                needs_admin: true,
+                message: "Modo inválido para o assistente elevado NVIDIA.".into(),
+            };
+        }
 
         #[repr(C)]
         struct ShellExecuteInfoW {
@@ -526,6 +540,7 @@ mod imp {
         #[link(name = "kernel32")]
         unsafe extern "system" {
             fn WaitForSingleObject(handle: *mut c_void, ms: u32) -> u32;
+            fn GetExitCodeProcess(handle: *mut c_void, exit_code: *mut u32) -> i32;
             fn CloseHandle(handle: *mut c_void) -> i32;
             fn GetLastError() -> u32;
         }
@@ -544,19 +559,14 @@ mod imp {
             }
         };
 
-        let result_path = std::env::temp_dir().join(format!(
-            "hive-nvprofile-{}-{}.json",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_millis())
-                .unwrap_or(0)
-        ));
-
         let wide = |s: &str| -> Vec<u16> { s.encode_utf16().chain(Some(0)).collect() };
         let verb_w = wide("runas");
         let file_w = wide(&current_exe.to_string_lossy());
-        let params_str = format!("{mode_arg} --result \"{}\"", result_path.to_string_lossy());
+        let params_str = if is_remove {
+            "--remove-nvprofile".to_string()
+        } else {
+            format!("--apply-nvprofile {shader_heap_mb}")
+        };
         let params_w = wide(&params_str);
 
         let mut info = ShellExecuteInfoW {
@@ -580,7 +590,6 @@ mod imp {
         let ok = unsafe { ShellExecuteExW(&mut info) };
         if ok == 0 {
             let err = unsafe { GetLastError() };
-            let _ = fs::remove_file(&result_path);
             let msg = if err == ERROR_CANCELLED {
                 "Autorização de Administrador (UAC) cancelada pelo usuário.".to_string()
             } else {
@@ -596,13 +605,16 @@ mod imp {
             };
         }
 
+        let mut exit_code: u32 = 1;
         if !info.h_process.is_null() {
             let wait_rc = unsafe { WaitForSingleObject(info.h_process, 30_000) };
+            if wait_rc == WAIT_OBJECT_0 {
+                let _ = unsafe { GetExitCodeProcess(info.h_process, &mut exit_code) };
+            }
             unsafe {
                 CloseHandle(info.h_process);
             }
             if wait_rc == WAIT_TIMEOUT {
-                let _ = fs::remove_file(&result_path);
                 return NvProfileApplyResult {
                     ok: false,
                     nvidia_available: true,
@@ -613,31 +625,52 @@ mod imp {
                         .into(),
                 };
             }
-        }
-
-        let content = fs::read_to_string(&result_path);
-        let _ = fs::remove_file(&result_path);
-        match content {
-            Ok(json) => serde_json::from_str::<NvProfileApplyResult>(&json).unwrap_or_else(|e| {
-                NvProfileApplyResult {
+            if wait_rc != WAIT_OBJECT_0 {
+                return NvProfileApplyResult {
                     ok: false,
                     nvidia_available: true,
                     shader_heap_mb,
                     applied_targets: Vec::new(),
                     needs_admin: true,
-                    message: format!("Resposta inválida do assistente elevado NVIDIA: {e}"),
-                }
-            }),
-            Err(_) => NvProfileApplyResult {
-                ok: false,
-                nvidia_available: true,
-                shader_heap_mb,
-                applied_targets: Vec::new(),
-                needs_admin: true,
-                message:
-                    "O assistente elevado terminou sem gravar resposta. Verifique se o driver NVIDIA está ativo."
+                    message: "Não foi possível aguardar o assistente elevado de perfil NVIDIA."
                         .into(),
-            },
+                };
+            }
+        }
+
+        if exit_code == 0 {
+            let applied_targets = TARGET_EXES
+                .iter()
+                .map(|name| (*name).to_string())
+                .collect();
+            let message = if is_remove {
+                "Perfis NVIDIA DRS removidos com sucesso (elevação UAC). Driver voltou ao padrão."
+                    .to_string()
+            } else {
+                format!(
+                    "Perfil NVIDIA DRS aplicado com sucesso: Shader Heap {} MB (elevação UAC).",
+                    shader_heap_mb
+                )
+            };
+            return NvProfileApplyResult {
+                ok: true,
+                nvidia_available: true,
+                shader_heap_mb: if is_remove { 0 } else { shader_heap_mb },
+                applied_targets,
+                needs_admin: false,
+                message,
+            };
+        }
+
+        NvProfileApplyResult {
+            ok: false,
+            nvidia_available: true,
+            shader_heap_mb,
+            applied_targets: Vec::new(),
+            needs_admin: true,
+            message: format!(
+                "O assistente elevado NVIDIA não concluiu a operação (código {exit_code}). Verifique se o driver NVIDIA está ativo."
+            ),
         }
     }
 

@@ -1,36 +1,43 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn maybe_run_nvprofile_helper() {
-    let args: Vec<String> = std::env::args().collect();
-    if args.len() < 2 {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if !args
+        .iter()
+        .any(|arg| arg == "--apply-nvprofile" || arg == "--remove-nvprofile")
+    {
         return;
     }
 
     let mut apply_mb: Option<u32> = None;
     let mut remove_all = false;
-    let mut result_path: Option<String> = None;
 
-    let mut i = 1;
+    let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
             "--apply-nvprofile" => {
-                if let Some(val) = args.get(i + 1) {
-                    apply_mb = val.parse::<u32>().ok();
-                    i += 1;
+                let Some(val) = args.get(i + 1) else {
+                    std::process::exit(2);
+                };
+                let Ok(mb) = val.parse::<u32>() else {
+                    std::process::exit(2);
+                };
+                if !(256..=4096).contains(&mb) {
+                    std::process::exit(2);
                 }
+                apply_mb = Some(mb);
+                i += 2;
             }
             "--remove-nvprofile" => {
                 remove_all = true;
+                i += 1;
             }
-            "--result" => {
-                if let Some(val) = args.get(i + 1) {
-                    result_path = Some(val.clone());
-                    i += 1;
-                }
-            }
-            _ => {}
+            _ => std::process::exit(2),
         }
-        i += 1;
+    }
+
+    if apply_mb.is_some() && remove_all {
+        std::process::exit(2);
     }
 
     let res = if let Some(mb) = apply_mb {
@@ -42,13 +49,7 @@ fn maybe_run_nvprofile_helper() {
     };
 
     if let Some(result) = res {
-        let code = if result.ok { 0 } else { 1 };
-        if let Some(path) = result_path
-            && let Ok(json) = serde_json::to_string(&result)
-        {
-            let _ = std::fs::write(path, json);
-        }
-        std::process::exit(code);
+        std::process::exit(if result.ok { 0 } else { 1 });
     }
 }
 

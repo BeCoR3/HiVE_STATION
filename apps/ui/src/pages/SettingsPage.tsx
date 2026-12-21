@@ -257,11 +257,7 @@ export function SettingsPage({
     setError(null);
     setNotice(null);
     try {
-      const path = await stationApi.downloadAndLaunchUpdate(
-        updateInfo.installerUrl,
-        updateInfo.installerName,
-        updateInfo.expectedSha256,
-      );
+      const path = await stationApi.downloadAndLaunchUpdate();
       setNotice(
         pt
           ? `Instalador verificado (SHA-256) iniciado: ${path}`

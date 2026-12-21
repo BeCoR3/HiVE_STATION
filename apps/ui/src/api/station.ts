@@ -553,17 +553,9 @@ export const stationApi = {
     return invoke<UpdateCheckResult>('check_launcher_updates');
   },
 
-  async downloadAndLaunchUpdate(
-    installerUrl: string,
-    installerName: string,
-    expectedSha256: string,
-  ): Promise<string> {
+  async downloadAndLaunchUpdate(): Promise<string> {
     requireDesktop();
-    return invoke<string>('download_and_launch_update', {
-      installerUrl,
-      installerName,
-      expectedSha256,
-    });
+    return invoke<string>('download_and_launch_update');
   },
 
   async getPortLaunchOptions(slug: string): Promise<PortLaunchOptions> {
@@ -646,11 +638,31 @@ export const stationApi = {
   },
 
   async openExternalRepoUrl(url: string): Promise<void> {
+    const cleaned = url.trim().replace(/\.git$/, '');
+    let allowed = false;
+    try {
+      const parsed = new URL(cleaned);
+      const host = parsed.hostname.toLowerCase();
+      allowed =
+        parsed.protocol === 'https:' &&
+        !parsed.username &&
+        !parsed.password &&
+        !parsed.port &&
+        (host === 'codeberg.org' ||
+          host === 'github.com' ||
+          host === 'portwatch-vi.xyz' ||
+          host === 'www.portwatch-vi.xyz');
+    } catch {
+      allowed = false;
+    }
+    if (!allowed) {
+      throw new Error('URL externa não permitida pela política de segurança.');
+    }
     if (!isTauriDesktop()) {
-      window.open(url.replace(/\.git$/, ''), '_blank', 'noopener,noreferrer');
+      window.open(cleaned, '_blank', 'noopener,noreferrer');
       return;
     }
-    return invoke<void>('open_external_repo_url', { url });
+    return invoke<void>('open_external_repo_url', { url: cleaned });
   },
 
   async listenPrecompileProgress(

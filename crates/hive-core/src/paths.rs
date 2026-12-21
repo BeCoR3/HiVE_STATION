@@ -471,9 +471,12 @@ pub fn is_current_process_elevated() -> bool {
 /// On elevated runs (including Over-the-Shoulder UAC from a standard user desktop), resolves the
 /// `LOCALAPPDATA` of the interactive desktop shell (`explorer.exe`) user or the executable's own
 /// `<User>\AppData\Local` ancestor so elevated launches operate on the logged-in desktop profile.
-pub fn resolve_effective_local_app_data() -> Option<PathBuf> {
+/// Never trusts inherited environment variables while elevated.
+pub fn resolve_trusted_local_app_data() -> Option<PathBuf> {
     if !is_current_process_elevated() {
-        return std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
+        return std::env::var_os("LOCALAPPDATA")
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from);
     }
 
     #[cfg(windows)]
@@ -500,7 +503,21 @@ pub fn resolve_effective_local_app_data() -> Option<PathBuf> {
         }
     }
 
-    std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
+    None
+}
+
+/// Effective `%LOCALAPPDATA%` for runtime roots, with environment fallback only outside
+/// elevated mode (elevated resolution is always trusted).
+pub fn resolve_effective_local_app_data() -> Option<PathBuf> {
+    if let Some(trusted) = resolve_trusted_local_app_data() {
+        return Some(trusted);
+    }
+    if is_current_process_elevated() {
+        return None;
+    }
+    std::env::var_os("LOCALAPPDATA")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
 }
 
 #[cfg(windows)]

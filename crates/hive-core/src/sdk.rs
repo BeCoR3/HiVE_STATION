@@ -1,4 +1,6 @@
-use crate::paths::{StationRoots, is_reparse_point, resolve_effective_local_app_data};
+use crate::paths::{
+    StationRoots, is_reparse_point, path_has_link_component, resolve_effective_local_app_data,
+};
 use crate::security::{self, AuthenticodeReport};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -230,9 +232,18 @@ pub fn sync_verified_sdk_from_local_cache(
             format!("Unknown official SDK id: {sdk_id}"),
         ));
     };
-
+    if !source_root.is_absolute()
+        || path_has_link_component(source_root)?
+        || !source_root.is_dir()
+    {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "Selected SDK source folder must be an absolute non-linked directory.",
+        ));
+    }
+    let source_root = source_root.canonicalize()?;
     let src_sub = source_root.join(&info.subfolder);
-    if !src_sub.is_dir() {
+    if !src_sub.is_dir() || path_has_link_component(&src_sub)? {
         return Err(std::io::Error::new(
             std::io::ErrorKind::NotFound,
             format!("Source SDK folder not found: {}", src_sub.display()),
@@ -245,9 +256,24 @@ pub fn sync_verified_sdk_from_local_cache(
     let mut verified = Vec::new();
     for dll in &info.exact_dlls {
         let src_file = src_sub.join(dll);
-        if !src_file.is_file() {
-            continue;
-        }
+        let meta = match fs::symlink_metadata(&src_file) {
+            Ok(meta)
+                if meta.is_file()
+                    && !meta.file_type().is_symlink()
+                    && !is_reparse_point(&meta) => meta,
+            Ok(_) => {
+                verified.push(VendorDllVerification {
+                    file_name: dll.clone(),
+                    sha256: String::new(),
+                    hash_matched: false,
+                    authenticode: security::verify_authenticode(&src_file),
+                    trusted: false,
+                });
+                continue;
+            }
+            Err(_) => continue,
+        };
+        let _ = meta;
         let sha256 = security::sha256_file(&src_file)?;
         let authenticode = security::verify_authenticode(&src_file);
         let pinned_sha = AMD_FSR_PINNED_DLLS
@@ -1616,6 +1642,103 @@ pub(crate) fn winhttp_download_https(
     Err("Download WinHTTP disponível apenas no Windows.".into())
 }
 
+/// Validates archive entry names before invoking `tar.exe -xf` (blocks Zip Slip via absolute
+/// paths, drive letters, alternate data streams, `..` traversal, backslashes and control chars).
+pub(crate) fn validate_archive_entries(
+    tar_exe: &Path,
+    zip_path: &Path,
+    no_window_flag: u32,
+) -> Result<(), String> {
+    let mut cmd = Command::new(tar_exe);
+    #[cfg(windows)]
+    {
+        let _ = no_window_flag;
+        cmd.creation_flags(no_window_flag);
+    }
+    #[cfg(not(windows))]
+    let _ = no_window_flag;
+    let out = cmd
+        .arg("-tf")
+        .arg(zip_path)
+        .output()
+        .map_err(|e| format!("Falha ao listar conteudo do ZIP com tar.exe: {e}"))?;
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        return Err(format!(
+            "Falha ao validar conteudo do ZIP ({}): {}",
+            out.status,
+            stderr.trim()
+        ));
+    }
+    let listing = String::from_utf8_lossy(&out.stdout);
+    let mut total = 0usize;
+    for raw_line in listing.lines() {
+        let entry = raw_line.trim_end_matches('\r');
+        if entry.is_empty() {
+            continue;
+        }
+        total += 1;
+        if total > 200_000 {
+            return Err("ZIP contem entradas demais para extracao segura.".into());
+        }
+        if entry.starts_with('/')
+            || entry.starts_with('\\')
+            || entry.contains(':')
+            || entry.contains('\\')
+            || entry.chars().any(|c| c.is_control())
+        {
+            return Err("ZIP bloqueado: entrada com caminho absoluto ou caractere proibido.".into());
+        }
+        let segments: Vec<&str> = entry.split('/').collect();
+        if segments
+            .iter()
+            .any(|seg| seg.is_empty() || *seg == "." || *seg == "..")
+        {
+            return Err("ZIP bloqueado: entrada com travessia de diretorio (..).".into());
+        }
+    }
+    if total == 0 {
+        return Err("ZIP vazio: nenhuma entrada encontrada.".into());
+    }
+    Ok(())
+}
+
+/// Rejects symlinks/reparse points and verifies every extracted file stays inside `dest_dir`.
+pub(crate) fn verify_extracted_tree(dest_dir: &Path) -> Result<(), String> {
+    let root = dest_dir
+        .canonicalize()
+        .map_err(|e| format!("Falha ao resolver pasta extraida: {e}"))?;
+    let mut stack = vec![root.clone()];
+    let mut inspected = 0usize;
+    while let Some(dir) = stack.pop() {
+        let entries = fs::read_dir(&dir)
+            .map_err(|e| format!("Falha ao inspecionar pasta extraida: {e}"))?;
+        for entry in entries {
+            let entry = entry.map_err(|e| format!("Falha ao ler entrada extraida: {e}"))?;
+            inspected += 1;
+            if inspected > 200_000 {
+                return Err("ZIP extraiu arquivos demais; extracao bloqueada.".into());
+            }
+            let path = entry.path();
+            let meta = fs::symlink_metadata(&path)
+                .map_err(|e| format!("Falha ao inspecionar item extraido: {e}"))?;
+            if meta.file_type().is_symlink() || is_reparse_point(&meta) {
+                return Err("ZIP bloqueado: link simbolico/reparse point extraido.".into());
+            }
+            let canonical = path
+                .canonicalize()
+                .map_err(|e| format!("Falha ao canonicalizar item extraido: {e}"))?;
+            if !canonical.starts_with(&root) {
+                return Err("ZIP bloqueado: arquivo extraido fora da pasta temporaria.".into());
+            }
+            if meta.is_dir() {
+                stack.push(canonical);
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Extracts a ZIP/NUPKG archive using the built-in Windows `System32\tar.exe` (zero extra crates).
 pub(crate) fn extract_zip_native_tar(
     zip_path: &Path,
@@ -1626,6 +1749,7 @@ pub(crate) fn extract_zip_native_tar(
         .map_err(|e| format!("Não foi possível criar pasta de extração: {e}"))?;
     let sys_root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_string());
     let tar_exe = PathBuf::from(sys_root).join("System32").join("tar.exe");
+    validate_archive_entries(&tar_exe, zip_path, CREATE_NO_WINDOW)?;
     let mut cmd = Command::new(&tar_exe);
     #[cfg(windows)]
     cmd.creation_flags(CREATE_NO_WINDOW);
@@ -1644,6 +1768,7 @@ pub(crate) fn extract_zip_native_tar(
             stderr.trim()
         ));
     }
+    verify_extracted_tree(dest_dir)?;
     Ok(())
 }
 

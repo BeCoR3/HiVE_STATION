@@ -14,12 +14,9 @@ const MAX_API_BYTES: usize = 2 * 1024 * 1024;
 const MAX_SUMS_BYTES: usize = 256 * 1024;
 const MAX_INSTALLER_BYTES: u64 = 250 * 1024 * 1024;
 
-const ALLOWED_DOWNLOAD_HOSTS: &[&str] = &[
-    "api.github.com",
-    "github.com",
-    "objects.githubusercontent.com",
-    "release-assets.githubusercontent.com",
-];
+const ALLOWED_DOWNLOAD_HOSTS: &[&str] = &["api.github.com", "github.com"];
+const TRUSTED_RELEASE_DOWNLOAD_PREFIX: &str =
+    "https://github.com/BeCoR3/HiVE_STATION/releases/download/";
 
 /// Result of a strictly manual GitHub release check.
 /// No background polling or silent downloading is ever performed.
@@ -51,8 +48,16 @@ pub fn check_for_updates() -> Result<UpdateCheckResult, String> {
 
     let (mut result, sums_url) = parse_release_json(&api_json, CURRENT_VERSION)?;
 
+    if let (Some(installer_url), Some(installer_name)) = (
+        result.installer_url.as_deref(),
+        result.installer_name.as_deref(),
+    ) {
+        validate_release_asset_url(installer_url, installer_name)?;
+    }
+
     if let (Some(installer_name), Some(sums_url)) = (&result.installer_name, sums_url)
-        && let Ok((sums_host, sums_path)) = validate_github_https_url(&sums_url)
+        && let Ok((sums_host, sums_path)) =
+            validate_release_asset_url(&sums_url, "SHA256SUMS.txt")
         && let Ok(sums_bytes) =
             winhttp_get_https_bytes(&sums_host, &sums_path, MAX_SUMS_BYTES as u64, None)
         && let Ok(sums_text) = String::from_utf8(sums_bytes)
@@ -63,10 +68,30 @@ pub fn check_for_updates() -> Result<UpdateCheckResult, String> {
     Ok(result)
 }
 
-/// Downloads an NSIS setup executable into `%LOCALAPPDATA%\HiVE Station\updates\`,
-/// enforces exact SHA-256 verification (FAIL CLOSED: deletes the file on missing/mismatched hash),
-/// and spawns the installer executable cleanly without invoking any shell.
-pub fn download_and_launch_update(
+/// Re-checks the official GitHub Release in the backend and downloads/launches only the
+/// installer URL, filename and SHA-256 derived from `BeCoR3/HiVE_STATION` metadata.
+/// The frontend supplies no URL, filename or hash.
+pub fn download_and_launch_update() -> Result<PathBuf, String> {
+    let info = check_for_updates()?;
+    if !info.has_update {
+        return Err("No newer official HiVE Station release is available.".into());
+    }
+    let installer_url = info
+        .installer_url
+        .as_deref()
+        .ok_or_else(|| "Release without NSIS installer asset.".to_string())?;
+    let installer_name = info
+        .installer_name
+        .as_deref()
+        .ok_or_else(|| "Release without NSIS installer filename.".to_string())?;
+    let expected_sha256 = info
+        .expected_sha256
+        .as_deref()
+        .ok_or_else(|| "Release SHA256SUMS.txt is missing the installer hash.".to_string())?;
+    download_and_launch_verified_update(installer_url, installer_name, expected_sha256)
+}
+
+fn download_and_launch_verified_update(
     installer_url: &str,
     installer_name: &str,
     expected_sha256: &str,
@@ -80,7 +105,7 @@ pub fn download_and_launch_update(
     }
 
     let safe_name = validate_installer_name(installer_name)?;
-    let (host, path) = validate_github_https_url(installer_url)?;
+    let (host, path) = validate_release_asset_url(installer_url, &safe_name)?;
 
     let roots = StationRoots::from_environment()
         .ok_or_else(|| "Could not resolve %LOCALAPPDATA%\\HiVE Station.".to_string())?;
@@ -309,6 +334,40 @@ fn validate_github_https_url(url: &str) -> Result<(String, String), String> {
         return Err(format!("Blocked untrusted update host: {host_lower}"));
     }
     Ok((host_lower, path.to_string()))
+}
+
+fn validate_release_asset_url(
+    url: &str,
+    expected_file_name: &str,
+) -> Result<(String, String), String> {
+    let (host, path) = validate_github_https_url(url)?;
+    if host != "github.com" {
+        return Err("Blocked update URL outside github.com release downloads.".into());
+    }
+    let trimmed = url.trim();
+    let Some(rest) = trimmed.strip_prefix(TRUSTED_RELEASE_DOWNLOAD_PREFIX) else {
+        return Err("Blocked update URL outside BeCoR3/HiVE_STATION releases.".into());
+    };
+    if rest.is_empty()
+        || trimmed.contains(['?', '#', '@', '\\'])
+        || rest.split('/').count() != 2
+        || rest
+            .split('/')
+            .any(|segment| segment.is_empty() || segment == "." || segment == "..")
+    {
+        return Err("Blocked malformed release asset URL.".into());
+    }
+    if expected_file_name.is_empty()
+        || expected_file_name.contains(['/', '\\', '\0'])
+        || expected_file_name == "."
+        || expected_file_name == ".."
+    {
+        return Err("Invalid expected release asset filename.".into());
+    }
+    if !path.ends_with(&format!("/{expected_file_name}")) {
+        return Err("Release asset URL does not match the expected filename.".into());
+    }
+    Ok((host, path))
 }
 
 #[cfg(windows)]
@@ -633,8 +692,47 @@ mod tests {
     }
 
     #[test]
+    fn release_asset_urls_are_pinned_to_official_repo_and_filename() {
+        assert!(
+            validate_release_asset_url(
+                "https://github.com/BeCoR3/HiVE_STATION/releases/download/v0.3.0/setup.exe",
+                "setup.exe"
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_release_asset_url(
+                "https://github.com/Evil/Repo/releases/download/v1/setup.exe",
+                "setup.exe"
+            )
+            .is_err()
+        );
+        assert!(
+            validate_release_asset_url(
+                "https://github.com/BeCoR3/HiVE_STATION/releases/download/v1/other.exe",
+                "setup.exe"
+            )
+            .is_err()
+        );
+        assert!(
+            validate_release_asset_url(
+                "https://github.com/BeCoR3/HiVE_STATION/releases/download/../setup.exe",
+                "setup.exe"
+            )
+            .is_err()
+        );
+        assert!(
+            validate_release_asset_url(
+                "https://github.com/BeCoR3/HiVE_STATION/releases/latest",
+                "setup.exe"
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
     fn download_and_launch_fails_closed_without_valid_sha256() {
-        let err = download_and_launch_update(
+        let err = download_and_launch_verified_update(
             "https://github.com/BeCoR3/HiVE_STATION/releases/download/v0.3.0/setup.exe",
             "setup.exe",
             "",
